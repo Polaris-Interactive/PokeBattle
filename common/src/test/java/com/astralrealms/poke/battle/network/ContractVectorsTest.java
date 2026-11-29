@@ -32,6 +32,14 @@ import com.astralrealms.poke.battle.network.packet.BattleStartPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartReplyPacket;
 import com.astralrealms.poke.battle.network.packet.BattleTeamState;
 import com.astralrealms.poke.battle.network.packet.BattleUpdatePacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndPacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndedPacket;
+import com.astralrealms.poke.battle.network.packet.RaidPlayerResult;
+import com.astralrealms.poke.battle.network.packet.RaidPlayerSpec;
+import com.astralrealms.poke.battle.network.packet.RaidPlayerTurn;
+import com.astralrealms.poke.battle.network.packet.RaidShieldSpec;
+import com.astralrealms.poke.battle.network.packet.RaidStartPacket;
+import com.astralrealms.poke.battle.network.packet.RaidTurnPacket;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -90,6 +98,8 @@ class ContractVectorsTest {
     }
 
     private Packet build(String name, JsonNode fields) {
+        if (name.startsWith("Raid"))
+            return this.raid(name, fields);
         UUID battleId = UUID.fromString(fields.get("battleId").asText());
         return switch (name) {
             case "BattleStartPacket" -> new BattleStartPacket(battleId, fields.get("shardId").asText(),
@@ -113,6 +123,50 @@ class ContractVectorsTest {
             case "BattleEndedPacket" -> new BattleEndedPacket(battleId, fields.get("seq").asLong(),
                     fields.get("result").asText(), fields.get("reason").asText(), fields.get("turns").asInt(),
                     this.teams(fields.get("teams")), this.bossState(fields.path("boss")));
+            default -> throw new IllegalArgumentException("Unknown packet " + name);
+        };
+    }
+
+    private Packet raid(String name, JsonNode fields) {
+        UUID raidId = UUID.fromString(fields.get("raidId").asText());
+        return switch (name) {
+            case "RaidStartPacket" -> {
+                List<RaidPlayerSpec> players = new ArrayList<>();
+                for (JsonNode player : fields.get("players"))
+                    players.add(new RaidPlayerSpec(UUID.fromString(player.get("battleId").asText()),
+                            UUID.fromString(player.get("playerId").asText()), player.get("name").asText(),
+                            player.get("team").asText(), player.get("mega").asBoolean()));
+                List<RaidShieldSpec> shields = new ArrayList<>();
+                for (JsonNode shield : fields.get("shields"))
+                    shields.add(new RaidShieldSpec(shield.get("atPermille").asInt(), shield.get("turns").asInt(),
+                            shield.get("damagePermille").asInt(), shield.get("areaMove").asText()));
+                yield new RaidStartPacket(raidId, fields.get("shardId").asText(), fields.get("format").asText(),
+                        fields.get("seed").asText(), fields.get("turnTimerSeconds").asInt(),
+                        fields.get("allowBag").asBoolean(), players, fields.get("bossTeam").asText(),
+                        fields.get("bossMaxHp").asInt(), fields.get("bossAi").asText(), fields.get("lives").asInt(),
+                        fields.get("turnLimit").asInt(), shields);
+            }
+            case "RaidEndPacket" -> new RaidEndPacket(raidId, fields.get("reason").asText());
+            case "RaidTurnPacket" -> {
+                List<RaidPlayerTurn> players = new ArrayList<>();
+                for (JsonNode player : fields.get("players"))
+                    players.add(new RaidPlayerTurn(UUID.fromString(player.get("playerId").asText()),
+                            player.get("livesLeft").asInt(), player.get("damage").asInt(), player.get("state").asText()));
+                yield new RaidTurnPacket(raidId, fields.get("turn").asInt(), fields.get("turnLimit").asInt(),
+                        fields.get("bossHp").asInt(), fields.get("bossMaxHp").asInt(), fields.get("shield").asInt(),
+                        fields.get("shieldTriggered").asBoolean(), players);
+            }
+            case "RaidEndedPacket" -> {
+                List<RaidPlayerResult> players = new ArrayList<>();
+                for (JsonNode player : fields.get("players"))
+                    players.add(new RaidPlayerResult(UUID.fromString(player.get("playerId").asText()),
+                            UUID.fromString(player.get("battleId").asText()), player.get("damage").asInt(),
+                            player.get("livesLost").asInt(), player.get("livesLeft").asInt(),
+                            player.get("present").asBoolean()));
+                yield new RaidEndedPacket(raidId, fields.get("outcome").asText(), fields.get("reason").asText(),
+                        fields.get("turns").asInt(), fields.get("bossHp").asInt(), fields.get("bossMaxHp").asInt(),
+                        players);
+            }
             default -> throw new IllegalArgumentException("Unknown packet " + name);
         };
     }

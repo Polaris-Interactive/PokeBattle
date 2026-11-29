@@ -11,6 +11,10 @@ import com.astralrealms.poke.battle.network.packet.BattleRequestPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartReplyPacket;
 import com.astralrealms.poke.battle.network.packet.BattleUpdatePacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndPacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndedPacket;
+import com.astralrealms.poke.battle.network.packet.RaidStartPacket;
+import com.astralrealms.poke.battle.network.packet.RaidTurnPacket;
 
 /**
  * Packet ids of the battle protocol. The Node worker ({@code poke-battle-service}) mirrors this table: never reuse or
@@ -34,5 +38,10 @@ public class PokeBattlePacketRegistry extends PacketRegistry {
         registerPacket(0x08, BattleEndedPacket::new);
         // Shard -> start queue (recovery after a worker died)
         registerPacket(0x09, BattleRecoverPacket::new);
+        // Raids: start (host -> start queue), stop (host -> worker), turn and end (worker -> host)
+        registerPacket(0x0A, RaidStartPacket::new);
+        registerPacket(0x0B, RaidEndPacket::new);
+        registerPacket(0x0C, RaidTurnPacket::new);
+        registerPacket(0x0D, RaidEndedPacket::new);
     }
 }
