@@ -26,7 +26,9 @@ public interface RaidHandle {
     CompletableFuture<RaidResult> result();
 
     /**
-     * Stops the raid with no winner ({@link RaidOutcome#ABORTED}).
+     * Stops the raid with no winner ({@link RaidOutcome#ABORTED}). If its worker never confirms, the raid is taken as
+     * aborted after twice {@code battle.end-timeout} (final: the players' battles are stopped too, a later end from the
+     * worker is dropped).
      */
     void abort(String reason);
 }

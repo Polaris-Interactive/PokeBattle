@@ -225,11 +225,30 @@ public class RaidServiceImpl implements RaidService {
 
     /**
      * Asks the worker running the raid to stop it (the one in Redis: it may have moved). An end that never comes is
-     * taken as aborted after twice {@code battle.end-timeout}.
+     * taken as aborted after twice {@code battle.end-timeout}, and that is <b>final</b>: the worker is asked again,
+     * every player's own battle on this server is stopped (each released as aborted if the worker never answers for
+     * it), the raid ends here as {@link RaidOutcome#ABORTED} and a later end from the worker is dropped. The lease goes
+     * with it, so a worker that missed both stops aborts the raid on its own.
      */
     void abort(Hosted raid, String reason) {
         if (raid.ended.get())
             return;
+        this.askStop(raid, reason);
+        long wait = this.plugin.configuration().battle().endTimeout().toMillis() * 2;
+        Bukkit.getAsyncScheduler().runDelayed(this.plugin, _ -> {
+            if (raid.ended.get())
+                return;
+            this.plugin.getSLF4JLogger().warn("Raid {}: its worker did not confirm the stop, taken as aborted",
+                    raid.raidId);
+            this.askStop(raid, reason);
+            // No player keeps fighting a raid settled as aborted
+            for (UUID battleId : raid.battles.values())
+                this.battles.abort(battleId, reason);
+            this.end(raid, raid.aborted(reason));
+        }, wait, TimeUnit.MILLISECONDS);
+    }
+
+    private void askStop(Hosted raid, String reason) {
         this.records.state(raid.raidId)
                 .thenApply(state -> state.workerId() != null ? state.workerId() : raid.workerId)
                 .exceptionally(_ -> raid.workerId)
@@ -237,14 +256,6 @@ public class RaidServiceImpl implements RaidService {
                     if (workerId != null)
                         this.transport.endRaid(workerId, raid.raidId, reason).exceptionally(_ -> null);
                 });
-        long wait = this.plugin.configuration().battle().endTimeout().toMillis() * 2;
-        Bukkit.getAsyncScheduler().runDelayed(this.plugin, _ -> {
-            if (!raid.ended.get()) {
-                this.plugin.getSLF4JLogger().warn("Raid {}: its worker did not confirm the stop, taken as aborted",
-                        raid.raidId);
-                this.end(raid, raid.aborted(reason));
-            }
-        }, wait, TimeUnit.MILLISECONDS);
     }
 
     /**

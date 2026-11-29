@@ -180,7 +180,9 @@ carrying a `BattleStartResult` and the player at fault, wrapped in a `Completion
   player's server recovers their battle. The host keeps a lease (`raid.host-lease`, 30 s, refreshed every
   `recovery.check-interval`): a host that **stops aborts** its raids at once (`host stopping`, `RaidEndedEvent ABORTED`
   fired locally), one that **crashes** has them aborted by the worker ~10-20 s after its lease lapses (read the end
-  back with `result(raidId)`). An abort the worker never confirms is taken as aborted after twice `battle.end-timeout`.
+  back with `result(raidId)`). An abort the worker never confirms is taken as aborted after twice `battle.end-timeout`, **finally**: the stop is
+  sent again, every player's own battle on the host is stopped (`abort`, each released as aborted if the worker never
+  answers), `RaidEndedEvent ABORTED` fires and a later end from the worker is dropped; the lease goes too.
 - **HUD/dialog/overlay:** after the boss's name, `raid-status` (`%shield%` = `raid-shield` while it is up, `%turn%/
   %limit%`, `%lives%/%max-lives%`); the boss's HP bar is the raid's (a percentage). Log: `log-raid-shield`,
   `log-raid-life-lost`, `log-raid-out`, `log-raid-skip`, `log-raid-return`. The other players' damage shows as a hit on
