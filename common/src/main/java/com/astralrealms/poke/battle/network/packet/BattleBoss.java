@@ -12,7 +12,8 @@ import com.astralrealms.core.packet.binary.BinaryMessage;
  * @param barsLeft         bars left at the start, including the active one (1 to {@code bars}): HP lost in earlier
  *                         battles stays lost
  * @param hpLeft           HP of the active bar at the start, 0 for a full bar
- * @param ivs              every IV of the boss creature at the start (0 to 31), {@link #KEEP_IVS} to keep its own
+ * @param ivs              every IV but HP of the boss creature at the start (0 to 31), {@link #KEEP_IVS} to keep its
+ *                         own; its HP IV stays its own (a bar is its own maximum HP)
  * @param captureForbidden no ball can be thrown at it (the worker refuses the choice)
  */
 public record BattleBoss(int bars, int barsLeft, int hpLeft, int ivs, boolean captureForbidden) {

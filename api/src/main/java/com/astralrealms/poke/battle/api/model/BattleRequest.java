@@ -198,7 +198,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
     }
 
     /**
-     * The same battle against the wild creature as a boss ({@link BossSpec}): several HP bars, its IVs overridden,
+     * The same battle against the wild creature as a boss ({@link BossSpec}): several HP bars, its IVs but HP overridden,
      * usually never caught. Null for an ordinary wild creature. The battle end tells how it left the battle
      * ({@code BattleEndEvent.boss()}).
      *

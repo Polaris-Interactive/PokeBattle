@@ -121,7 +121,8 @@ faint, no switch, no experience for that bar (the last one faints as usual and g
 
 - `BossSpec(bars, barsLeft, hpLeft, ivs, captureForbidden)`, built with `BossSpec.of(bars)` (fresh, own IVs, never
   caught) and `withState(barsLeft, hpLeft)`, `resume(BossState)`, `withIvs(0-31 | KEEP_IVS)`,
-  `withCaptureForbidden`. `hpLeft` `FULL` (0) is a full bar. Build it this way only: raid shields and turn limits will be
+  `withCaptureForbidden`. `ivs` sets Attack, Defense, Sp. Atk, Sp. Def and Speed only: the HP IV stays the creature's,
+  so a bar is its own maximum HP at its level (Barons doc). `hpLeft` `FULL` (0) is a full bar. Build it this way only: raid shields and turn limits will be
   new components with neutral defaults.
 - **HP lost stays lost:** start the next battle against the same boss with `spec.resume(previousState)`. One battle per
   boss at a time is the caller's job (PokeSpawn's Baron lock).
@@ -129,14 +130,20 @@ faint, no switch, no experience for that bar (the last one faints as usual and g
 - **End:** `BattleEndEvent.boss()` → `Optional<BossState(bars, barsLeft, hpLeft, maxHp, knockedOut)>` (empty without a
   boss, or for a battle that never started), `bossKnockedOutBy()` → the player when its last bar fell in this battle.
   `BossState.fraction()` is the HP left over every bar, for a health bar outside battles. `BattleEndEvent` may fire twice
-  for one battle (recovery, see below): apply it once per `battleId`.
+  for one battle (recovery, or a stop the worker did not confirm): per `battleId`, an event with `boss()` present
+  supersedes an earlier one with `boss()` empty (never first-wins), and once one with `boss()` was applied later ones
+  are ignored. `endMayFollow()` is true on the release after an unconfirmed stop (`ABORTED`, `boss()` empty meaning
+  unknown, not unchanged): the worker's real end may still be settled within `battle.end-timeout` and fire again with
+  the boss state, so keep the boss locked until then.
 - `BossBarBrokenEvent(battleId, playerId, format, barIndex, bars, barsLeft, turn, tag)` after each bar that falls but
   the last (once per bar as the battle shows it, not again on a resync), off the main thread.
-- **UI:** `boss-bars` (`%left%`, `%bars%`, `%bar%` = the bar being fought) after the opponent's name on the HUD card, on
+- **UI:** `boss-bars` (default "Barre %bar%/%bars%", counting up from 1; `%left%` = bars left, `%bars%`, `%bar%` = the
+  bar being fought) after the opponent's name on the HUD card, on
   the screen overlay's HP line and in the dialog (`dialog-field` `%foeboss%`, `dialog-field-foe`); `log-boss-bar-broken`
   in the log. The bars come from the worker's `|polaris-boss|` lines, so another shard or a recovery shows them too.
 - Protocol: `BattleSide.boss` (`BattleBoss`) and `BattleEndedPacket.boss` (`BattleBossState`), optional trailing fields
-  (contract vectors regenerated): deploy PokeBattle and the worker together.
+  (contract vectors regenerated): deploy PokeBattle and the worker together. `BattleEndedPacket` reads its boss only
+  when bytes remain, so an end record stored in Redis by the code before bosses still settles (with no boss).
 
 ## API
 
@@ -145,7 +152,7 @@ faint, no switch, no experience for that bar (the last one faints as usual and g
   `withLead`, `withStandIns`, `withBoss`; `allowMega()`, `disconnectPolicy()`), `BossSpec`, `BossState`, `BattleRules(bag, capture, flee,
   experienceMultiplier, mega, disconnect)` (`withMega`, `withDisconnect`), `DisconnectPolicy` (`HOLD`, `FORFEIT`),
   `TrainerOpponent(name, team, ai, bag)` (`DEFAULT_AI`, `withAi`, `withBag`), `AiBagItem(item, count)`.
-- Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent` (`boss()`, `bossKnockedOutBy()`),
+- Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent` (`boss()`, `bossKnockedOutBy()`, `endMayFollow()`),
   `MegaEvolvePreEvent`, `MegaEvolvedEvent`, `BossBarBrokenEvent`.
 - Pokédex: once a worker has taken a battle, every creature of the opponent's side (the wild creature, or the
   trainer's whole team) is marked as seen in the player's Pokédex through PokeCore's

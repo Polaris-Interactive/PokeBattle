@@ -1207,7 +1207,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             }
             this.plugin.getSLF4JLogger().warn("Battle {}: worker {} did not confirm the stop, releasing the player",
                     battleId, workerId);
-            this.finish(battle, BattleOutcome.ABORTED, 0, false);
+            // Provisional: a late end settles it and fires the real outcome (and boss state) again
+            this.finish(battle, BattleOutcome.ABORTED, 0, false, null, true);
             Bukkit.getAsyncScheduler().runDelayed(this.plugin, _ -> this.aborted.remove(battleId, battle),
                     this.plugin.configuration().battle().endTimeout().toMillis(), TimeUnit.MILLISECONDS);
         }, this.plugin.configuration().battle().endTimeout().toMillis(), TimeUnit.MILLISECONDS);
@@ -1610,6 +1611,15 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
      */
     private void finish(Battle battle, BattleOutcome outcome, int turns, boolean settled,
                         @Nullable BattleEndedPacket ended) {
+        this.finish(battle, outcome, turns, settled, ended, false);
+    }
+
+    /**
+     * @param endMayFollow the worker did not confirm a stop: its end may still come and be settled
+     *                     ({@link BattleEndEvent#endMayFollow()})
+     */
+    private void finish(Battle battle, BattleOutcome outcome, int turns, boolean settled,
+                        @Nullable BattleEndedPacket ended, boolean endMayFollow) {
         this.forget(battle);
         this.closeUi(battle);
         this.records.deleteContext(battle.id()).exceptionally(_ -> null);
@@ -1618,7 +1628,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return false;
         });
         Bukkit.getPluginManager().callEvent(new BattleEndEvent(battle.id(), battle.playerId(), battle.format(), outcome,
-                turns, settled, battle.options().tag(), bossState(ended)));
+                turns, settled, battle.options().tag(), bossState(ended), endMayFollow));
     }
 
     /**

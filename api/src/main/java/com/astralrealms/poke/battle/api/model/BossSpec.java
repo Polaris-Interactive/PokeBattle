@@ -16,7 +16,9 @@ package com.astralrealms.poke.battle.api.model;
  * @param barsLeft         bars left at the start, including the active one (1 to {@code bars})
  * @param hpLeft           HP of the active bar at the start, {@link #FULL} for a full bar; capped at the creature's
  *                         maximum HP
- * @param ivs              every IV of the creature for the battle (0 to 31, Barons: 31), {@link #KEEP_IVS} for its own
+ * @param ivs              the creature's Attack, Defense, Sp. Atk, Sp. Def and Speed IVs for the battle (0 to 31,
+ *                         Barons: 31), {@link #KEEP_IVS} for its own. Its HP IV is always its own: each bar is the
+ *                         creature's own maximum HP at its level (Barons doc: "ses autres statistiques")
  * @param captureForbidden no ball can be thrown at it (whatever the battle rules say)
  */
 public record BossSpec(int bars, int barsLeft, int hpLeft, int ivs, boolean captureForbidden) {
@@ -62,7 +64,7 @@ public record BossSpec(int bars, int barsLeft, int hpLeft, int ivs, boolean capt
     }
 
     /**
-     * The same boss with every IV at {@code ivs} (0 to 31), or {@link #KEEP_IVS}.
+     * The same boss with every IV but HP at {@code ivs} (0 to 31), or {@link #KEEP_IVS}.
      */
     public BossSpec withIvs(int ivs) {
         return new BossSpec(this.bars, this.barsLeft, this.hpLeft, ivs, this.captureForbidden);

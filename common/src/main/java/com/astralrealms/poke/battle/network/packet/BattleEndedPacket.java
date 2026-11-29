@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
  * @param turns  turns played
  * @param teams  how every side's team left the battle; empty when the battle never started
  * @param boss   how the boss left the battle ({@link BattleSide#boss()}); null when there was none or the battle never
- *               started
+ *               started. A trailing optional, read only when bytes remain: an end stored before bosses decodes too
  * @see BattleUpdatePacket for {@code seq}
  */
 @Getter
@@ -63,6 +63,7 @@ public class BattleEndedPacket implements Packet {
         this.reason = buffer.readString();
         this.turns = buffer.readVarInt();
         this.teams = buffer.readList(BattleTeamState::read, ArrayList::new);
-        this.boss = buffer.readOptional(BattleBossState::read).orElse(null);
+        // Absent in an end record stored in Redis before bosses existed: such a record still settles, with no boss
+        this.boss = buffer.remaining() > 0 ? buffer.readOptional(BattleBossState::read).orElse(null) : null;
     }
 }
