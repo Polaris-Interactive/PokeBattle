@@ -1,0 +1,10 @@
+# Mega Evolution, once per battle, where the battle allows it (BattleRules.mega) and the format too (worker
+# formats.json). Loaded with merged defaults: a deployed mega.yml only holds what differs from this file.
+
+# The Mega Ring, by its AstralCore global key (for example items:rare/example-ring). A player needs it in their
+# inventory; the creature on the field needs its Mega Stone as its held item. Also the progression fact mega.ring
+# (1 or 0, for [poke-fact] requirements and %pokecore_fact:mega.ring%). Empty: nobody can Mega Evolve.
+ring-item: ""
+# How often online players' inventories are checked again for the ring, besides joins, pick-ups, drops and closed
+# inventories.
+refresh-interval: 30s

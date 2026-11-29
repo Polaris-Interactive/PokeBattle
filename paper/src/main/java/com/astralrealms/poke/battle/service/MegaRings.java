@@ -26,9 +26,9 @@ import com.astralrealms.poke.core.PokeCoreAPI;
 import com.astralrealms.poke.core.api.fact.Facts;
 
 /**
- * Who owns the Mega Ring ({@code mega.ring-item}): a player carrying it in their inventory may Mega Evolve where a
+ * Who owns the Mega Ring ({@code mega.yml} {@code ring-item}): a player carrying it in their inventory may Mega Evolve where a
  * battle allows it. Kept per online player, refreshed on the player's thread (join, pick-up, drop, closed inventory,
- * every {@code mega.refresh-interval}, and at every battle start), so the progression fact {@code mega.ring} answers
+ * every {@code refresh-interval}, and at every battle start), so the progression fact {@code mega.ring} answers
  * from memory on any thread, as {@code ProgressionFacts} requires.
  */
 public class MegaRings implements Listener {
@@ -46,7 +46,7 @@ public class MegaRings implements Listener {
      */
     public void start() {
         PokeCoreAPI.get().facts().register(Facts.MEGA_RING, this.plugin.getName(), this::fact);
-        long interval = this.plugin.configuration().megaOrDefault().refreshInterval().toMillis();
+        long interval = this.plugin.mega().refreshInterval().toMillis();
         Bukkit.getAsyncScheduler().runAtFixedRate(this.plugin, _ -> {
             for (Player player : Bukkit.getOnlinePlayers())
                 this.refresh(player);
@@ -98,7 +98,7 @@ public class MegaRings implements Listener {
     }
 
     private String ringItem() {
-        return this.plugin.configuration().megaOrDefault().ringItem();
+        return this.plugin.mega().ringItem();
     }
 
     /**

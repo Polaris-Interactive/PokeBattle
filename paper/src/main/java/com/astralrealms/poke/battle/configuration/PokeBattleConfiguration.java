@@ -16,47 +16,9 @@ import com.astralrealms.poke.battle.model.RewardCalculator;
 @ConfigSerializable
 public record PokeBattleConfiguration(Settings settings, Start start, Battle battle, @Nullable Recovery recovery,
                                       @Nullable Arena arena, Rewards rewards, Dialog dialog, Stage stage,
-                                      @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging,
-                                      @Nullable Mega mega) {
+                                      @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging) {
 
-    private static final Duration DEFAULT_MEGA_REFRESH = Duration.ofSeconds(30);
     private static final Duration DEFAULT_FORFEIT_GRACE = Duration.ofSeconds(5);
-
-    /**
-     * A configuration without the {@code mega} section (as it was before Mega Evolution).
-     */
-    public PokeBattleConfiguration(Settings settings, Start start, Battle battle, @Nullable Recovery recovery,
-                                   @Nullable Arena arena, Rewards rewards, Dialog dialog, Stage stage,
-                                   @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging) {
-        this(settings, start, battle, recovery, arena, rewards, dialog, stage, creatures, hud, staging, null);
-    }
-
-    /**
-     * The {@code mega} section, its missing keys at their defaults (see {@link #arenaOrDefault()}): no Mega Ring item,
-     * so no player can Mega Evolve until content names one.
-     */
-    public Mega megaOrDefault() {
-        Mega section = this.mega;
-        String ring = section == null || section.ringItem() == null ? "" : section.ringItem().strip();
-        Duration refresh = section == null || section.refreshInterval() == null
-                           || section.refreshInterval().isNegative() || section.refreshInterval().isZero()
-                ? DEFAULT_MEGA_REFRESH
-                : section.refreshInterval();
-        return new Mega(ring, refresh);
-    }
-
-    /**
-     * Mega Evolution.
-     *
-     * @param ringItem        the AstralCore global key of the Mega Ring ({@code items:rare/example-ring}): a player who
-     *                        carries one in their inventory may Mega Evolve where a battle allows it, and has the
-     *                        progression fact {@code mega.ring} at 1. Empty (the default): nobody can
-     * @param refreshInterval how often online players' inventories are checked again for the ring, besides joins,
-     *                        pick-ups, drops and closed inventories
-     */
-    @ConfigSerializable
-    public record Mega(@Nullable String ringItem, @Nullable Duration refreshInterval) {
-    }
 
     private static final Duration DEFAULT_CHECK_INTERVAL = Duration.ofSeconds(2);
     private static final Duration DEFAULT_SETTLE_LEASE = Duration.ofSeconds(20);

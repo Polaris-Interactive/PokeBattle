@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
  * @param flee                 running away
  * @param experienceMultiplier on top of the server's own multiplier, 1.0 for none
  * @param mega                 Mega Evolution, once per battle as the games allow it: the player needs the Mega Ring
- *                             ({@code mega.ring-item}) and a creature holding its Mega Stone; an AI opponent may too
+ *                             ({@code mega.yml} {@code ring-item}) and a creature holding its Mega Stone; an AI opponent may too
  *                             (a creature content gave a Mega Stone). The format must allow it (worker
  *                             {@code formats.json}, {@code polaris.mega})
  * @param disconnect           what the player's disconnection does; null reads as {@link DisconnectPolicy#HOLD}
@@ -21,7 +21,7 @@ public record BattleRules(boolean bag, boolean capture, boolean flee, double exp
 
     public static final BattleRules WILD = new BattleRules(true, true, true, 1.0);
     public static final BattleRules TRAINER = new BattleRules(true, false, false, 1.5);
-    public static final BattleRules GYM = new BattleRules(false, false, false, 1.5);
+    public static final BattleRules GYM = new BattleRules(true, false, false, 1.5);
 
     public BattleRules {
         if (!(experienceMultiplier >= 0) || Double.isInfinite(experienceMultiplier))

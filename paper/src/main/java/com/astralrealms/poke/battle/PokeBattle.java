@@ -15,6 +15,7 @@ import com.astralrealms.poke.battle.arena.ArenaBattles;
 import com.astralrealms.poke.battle.arena.ArenaRequests;
 import com.astralrealms.poke.battle.command.BattleCommand;
 import com.astralrealms.poke.battle.command.PokeBattleCommand;
+import com.astralrealms.poke.battle.configuration.MegaConfiguration;
 import com.astralrealms.poke.battle.configuration.PokeBattleConfiguration;
 import com.astralrealms.poke.battle.configuration.PokeBattleMessages;
 import com.astralrealms.poke.battle.listener.BattleConnectionListener;
@@ -65,6 +66,8 @@ public final class PokeBattle extends AstralPaperPlugin {
 
     // Services
     private BattleServiceImpl battles;
+    /** {@code mega.yml}, with merged defaults. */
+    private volatile MegaConfiguration mega = MegaConfiguration.NONE;
     /** Who carries the Mega Ring; the progression fact {@code mega.ring}. */
     private MegaRings megaRings;
     /** Sends players to arenas, null without PolarisInstances-Bridge. */
@@ -171,6 +174,7 @@ public final class PokeBattle extends AstralPaperPlugin {
     @Override
     public void loadConfiguration() {
         this.configuration = this.loadConfiguration("config.yml", PokeBattleConfiguration.class);
+        this.mega = this.loadConfigurationWithDefaults("mega.yml", MegaConfiguration.class);
         this.loadEnum("messages.yml", PokeBattleMessages.class);
         this.motions = MoveMotions.load(new File(this.getDataFolder(), "motions.yml"), this.getSLF4JLogger());
         this.getSLF4JLogger().info("{} move motions loaded", this.motions.size());

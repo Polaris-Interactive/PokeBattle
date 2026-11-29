@@ -195,9 +195,12 @@ public class Battle {
     /** A choice for {@link #pending} was sent and is not refused yet. */
     @Setter
     private boolean chosen;
-    /** Stop the battle once a worker has it (an abort asked before the start reply). */
+    /**
+     * Stop the battle once a worker has it (an abort, or a forfeit, asked before the start reply): its result is sent
+     * as soon as a worker replies.
+     */
     @Setter
-    private @Nullable String abortReason;
+    private @Nullable PendingEnd pendingEnd;
     @Setter
     private @Nullable ScheduledTask disconnectTask;
     /**
@@ -268,5 +271,14 @@ public class Battle {
 
     public Optional<Foe> foe(String label) {
         return this.foes.stream().filter(foe -> foe.label().equals(label)).findFirst();
+    }
+
+    /**
+     * An end asked before a worker had the battle.
+     *
+     * @param result {@code aborted}, or the winning side ({@code p2}: the player forfeits)
+     * @param reason why, for the logs and the worker
+     */
+    public record PendingEnd(String result, String reason) {
     }
 }

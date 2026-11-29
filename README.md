@@ -50,7 +50,10 @@ or a local `mvn install`).
    (the worker gets `BattleEndPacket(result = p2)`, the loss is settled like any other). Either way a server switch
    takes the battle along meanwhile, and a stopping server forfeits nothing: its battles are replayed when the players
    come back (recovery). An abort or forfeit the worker never confirms releases the player (as aborted) after
-   `battle.end-timeout`.
+   `battle.end-timeout`. A forfeit asked while no worker has the battle yet (still starting, or recovering) is sent
+   as a forfeit once one replies (`Battle.pendingEnd`). Where the battle runs is read twice from Redis; when both
+   reads fail it ends with no winner (aborted), never as a forfeit, so a Redis blip during a server switch costs
+   nothing.
 
 ## Trainer battles
 
@@ -63,6 +66,8 @@ condition (a fresh team), and its bag (below).
 
 - `BattleRules` (`WILD`, `TRAINER`, `GYM`): bag, capture and flee for the player (a trainer's creature is never
   caught), and an experience multiplier on top of `rewards.experience-multiplier` (1.5 for trainers and gyms).
+  `GYM` allows the bag (GDD v2 Arènes: "Objets du sac autorisés", gyms and the League alike), like the
+  `polarisgym` format; no capture, no flee.
 - Formats `polaristrainer` and `polarisgym` (`BattleRequest.TRAINER_FORMAT`, `GYM_FORMAT`) are the worker's.
 - The log names the trainer (`log-trainer-challenge`, `log-trainer-sends`, `foe-name-trainer`) and so do the end
   messages (`battle-won-trainer`, `battle-lost-trainer`). The stage shows the trainer's active creature and changes it
@@ -76,12 +81,12 @@ Once per battle, as the games allow it, where all of these hold:
   `polaristowerdoubles`; never `polariswild`);
 - the **request** allows it: `BattleRules.mega` (`rules.withMega(true)`, `request.withMega(true)`, `request.allowMega()`),
   off in `WILD`, `TRAINER` and `GYM` (callers opt in);
-- the player carries the **Mega Ring**: the item whose AstralCore global key is `mega.ring-item` (empty by default:
+- the player carries the **Mega Ring**: the item whose AstralCore global key is `mega.yml` `ring-item` (empty by default:
   nobody can) in their inventory, read when the battle starts;
 - the creature on the field **holds its Mega Stone** (its held item, whose Showdown id the engine knows).
 
 The start packet then marks the player's side `mega`; an AI opponent's side is `mega` whenever the request allows it
-(its creatures only Mega Evolve with a stone content gave them, and only with a profile that does: `champion`,
+(its creatures only Mega Evolve with a stone content gave them, and only with a profile that does:
 `league`). The worker offers it in the request (`canMegaEvo`), so the choice UI shows a **Méga-Évolution** toggle
 with the moves (dialog `mega-button` / `mega-button-armed`, HUD `hud-mega-button` / `hud-mega-button-armed`) only on
 turns it can be used: on, the next move is sent as `move N mega` (singles; doubles have no toggle yet). The log shows
@@ -92,7 +97,7 @@ turns it can be used: on, the next move is sent as `move N mega` (singles; doubl
   the opponent's: species, Mega forme id, stone id, turn, tag; not fired again by a resync).
 - **Progression fact `mega.ring`**: 1 when the player carries the ring, 0 when not, empty before their inventory was
   read (`[poke-fact] mega.ring >= 1`, `%pokecore_fact:mega.ring%`). Refreshed on join, pick-up, drop, closed
-  inventory, every `mega.refresh-interval` (30 s) and at every battle start.
+  inventory, every `mega.yml` `refresh-interval` (30 s) and at every battle start.
 - **Display:** the creature keeps its base species' name, model and card (the species bundle has no Mega formes yet);
   the battle tracker records the forme (`BattleTracker.forme`) for when it does. What `poke-species-builder` must add:
   Showdown's Mega formes (`<species>-Mega`, `-Mega-X`, `-Mega-Y`) as PokeCore variants of the base species (types,
@@ -130,11 +135,14 @@ Through PokeCore's `PokeAnalytics` (`PokeBattleAnalytics`, declared at enable; P
 | Key | Default | |
 |---|---|---|
 | `battle.forfeit-grace` | `5s` | `FORFEIT` battles: time away before the loss |
-| `mega.ring-item` | `""` | the Mega Ring's global key; empty: nobody can Mega Evolve (content sets it) |
-| `mega.refresh-interval` | `30s` | inventory re-check for the ring |
+| `mega.yml` `ring-item` | `""` | the Mega Ring's global key; empty: nobody can Mega Evolve (poke-content sets it) |
+| `mega.yml` `refresh-interval` | `30s` | inventory re-check for the ring |
 
-PokeBattle's `config.yml` is not loaded with merged defaults: a deployed copy written before these keys reads them
-at their defaults (`megaOrDefault`, `forfeitGraceOrDefault`), so the ring must be added to it by hand.
+Mega Evolution has its own file, `mega.yml`, loaded **with merged defaults** (`loadConfigurationWithDefaults`): the
+deployed file (`poke-content/config/PokeBattle/mega.yml`) only holds what differs, the ring's key. A `mega:` section
+left in an older `config.yml` is ignored. PokeBattle's `config.yml` itself is still loaded without merged defaults
+(sections whose absence means off): a deployed copy written before `battle.forfeit-grace` reads it at its default
+(`forfeitGraceOrDefault`).
 
 ## Recovery and re-attach
 

@@ -52,7 +52,7 @@ class BattleRequestTest {
         BattleRequest request = BattleRequest.trainer(null, TRAINER, BattleRequest.GYM_FORMAT, BattleRules.GYM,
                 "poketrainers:pierre");
         assertThat(request.wild()).isNull();
-        assertThat(request.rules().bag()).isFalse();
+        assertThat(request.rules().bag()).isTrue();
         assertThat(request.tag()).isEqualTo("poketrainers:pierre");
         assertThat(request.withTag("other").tag()).isEqualTo("other");
     }

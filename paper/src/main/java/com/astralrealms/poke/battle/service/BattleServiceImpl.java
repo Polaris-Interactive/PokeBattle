@@ -391,19 +391,20 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return BattleStartResult.REFUSED;
         }
 
-        String abortReason;
+        Battle.PendingEnd pendingEnd;
         synchronized (battle) {
             battle.workerId(reply.workerId());
             if (battle.state() == Battle.State.REQUESTED)
                 battle.state(Battle.State.RUNNING);
-            abortReason = battle.abortReason();
+            pendingEnd = battle.pendingEnd();
+            battle.pendingEnd(null);
             this.showField(battle);
             // A request that came before the reply could not be answered yet
             this.openDialog(battle);
         }
         this.plugin.debug("Battle {} for {} runs on worker {}", battle.id(), player.getName(), reply.workerId());
-        if (abortReason != null)
-            this.abort(battle.id(), abortReason);
+        if (pendingEnd != null)
+            this.stop(battle.id(), pendingEnd.result(), pendingEnd.reason());
         PokeBattleMessages.REOPEN_HINT.message(player);
         Bukkit.getPluginManager().callEvent(new BattleStartEvent(battle.id(), player, battle.format(),
                 battle.options().tag()));
@@ -1110,8 +1111,9 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 return true;
             workerId = battle.workerId();
             if (workerId == null) {
-                // Not taken by a worker yet: stopped as soon as one replies
-                battle.abortReason(reason);
+                // Not taken by a worker yet: stopped as soon as one replies, with the same result (a forfeit stays a
+                // loss)
+                battle.pendingEnd(new Battle.PendingEnd(result, reason));
                 return true;
             }
         }
@@ -1659,18 +1661,19 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return;
         }
         if (reply.accepted()) {
-            String abortReason;
+            Battle.PendingEnd pendingEnd;
             synchronized (battle) {
                 battle.workerId(reply.workerId());
                 battle.recovering(false);
-                abortReason = battle.abortReason();
+                pendingEnd = battle.pendingEnd();
+                battle.pendingEnd(null);
             }
             this.plugin.getSLF4JLogger().info("Battle {} recovered on worker {}", battle.id(), reply.workerId());
             Player player = Bukkit.getPlayer(battle.playerId());
             if (player != null)
                 PokeBattleMessages.BATTLE_RESUMED.message(player);
-            if (abortReason != null)
-                this.abort(battle.id(), abortReason);
+            if (pendingEnd != null)
+                this.stop(battle.id(), pendingEnd.result(), pendingEnd.reason());
             return;
         }
         switch (reply.reason()) {
@@ -1752,10 +1755,19 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 : this.plugin.configuration().battle().disconnectGrace();
         synchronized (battle) {
             this.cancelDisconnect(battle);
+            // Read twice before giving up: a failed read is never taken as "still here", so a Redis blip during a
+            // server switch never turns into a forfeit (it ends the battle with no winner instead)
             battle.disconnectTask(Bukkit.getAsyncScheduler().runDelayed(this.plugin, _ -> this.records.state(battleId)
-                    .exceptionally(_ -> new BattleRecords.State(BattleRecords.Status.MISSING, null, null))
+                    .exceptionallyCompose(_ -> this.records.state(battleId))
+                    .exceptionally(throwable -> {
+                        this.plugin.getSLF4JLogger().warn("Battle {}: could not read where it runs after its player "
+                                                          + "left, ending it with no winner", battleId, throwable);
+                        return null;
+                    })
                     .thenAccept(state -> {
-                        if (state.shardId() != null && !state.shardId().equals(this.shardId))
+                        if (state == null)
+                            this.abort(battleId, "disconnected");
+                        else if (state.shardId() != null && !state.shardId().equals(this.shardId))
                             this.letGo(battle);
                         else if (forfeit)
                             this.stop(battleId, Battle.FOE_SIDE, "disconnected");

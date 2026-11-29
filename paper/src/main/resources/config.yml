@@ -59,15 +59,7 @@ dialog:
   # Move buttons per row in the choice dialog.
   move-columns: 2
 
-mega:
-  # Mega Evolution, once per battle, where the battle allows it (BattleRules.mega) and the format too (worker
-  # formats.json). A player needs this item, by its AstralCore global key, in their inventory (the Mega Ring); the
-  # creature on the field needs its Mega Stone as its held item. Also the progression fact mega.ring (1 or 0, for
-  # [poke-fact] requirements and %pokecore_fact:mega.ring%). Empty: nobody can Mega Evolve.
-  ring-item: ""
-  # How often online players' inventories are checked again for the ring, besides joins, pick-ups, drops and closed
-  # inventories.
-  refresh-interval: 30s
+# Mega Evolution (the Mega Ring) lives in mega.yml.
 
 
 # Where a battle takes place, laid in front of where the player stood when it was first shown: `forward` the way they

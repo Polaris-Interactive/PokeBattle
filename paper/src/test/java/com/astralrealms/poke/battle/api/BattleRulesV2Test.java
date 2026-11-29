@@ -32,6 +32,13 @@ class BattleRulesV2Test {
     }
 
     @Test
+    void gymsAndTheLeagueAllowTheBag() {
+        assertThat(BattleRules.GYM).isEqualTo(new BattleRules(true, false, false, 1.5));
+        assertThat(BattleRules.GYM.capture()).isFalse();
+        assertThat(BattleRules.GYM.flee()).isFalse();
+    }
+
+    @Test
     void withersChangeOneThingOnly() {
         BattleRules rules = BattleRules.TRAINER.withMega(true).withDisconnect(DisconnectPolicy.FORFEIT);
         assertThat(rules).isEqualTo(new BattleRules(true, false, false, 1.5, true, DisconnectPolicy.FORFEIT));
