@@ -20,6 +20,8 @@ public record PokeBattleConfiguration(Settings settings, Start start, Battle bat
                                       @Nullable Raid raid) {
 
     private static final Duration DEFAULT_RAID_HOST_LEASE = Duration.ofSeconds(30);
+    private static final Duration DEFAULT_RAID_RESULT_TTL = Duration.ofDays(7);
+    private static final Duration DEFAULT_RAID_DEAD_WORKER_GRACE = Duration.ofSeconds(60);
 
     /**
      * A configuration without a {@code raid} section (as it was before raids).
@@ -35,20 +37,33 @@ public record PokeBattleConfiguration(Settings settings, Start start, Battle bat
      */
     public Raid raidOrDefault() {
         Raid section = this.raid;
-        Duration lease = section == null || section.hostLease() == null || section.hostLease().isNegative()
-                         || section.hostLease().isZero()
-                ? DEFAULT_RAID_HOST_LEASE
-                : section.hostLease();
-        return new Raid(lease);
+        return new Raid(positive(section == null ? null : section.hostLease(), DEFAULT_RAID_HOST_LEASE),
+                positive(section == null ? null : section.resultTtl(), DEFAULT_RAID_RESULT_TTL),
+                positive(section == null ? null : section.deadWorkerGrace(), DEFAULT_RAID_DEAD_WORKER_GRACE));
+    }
+
+    private static Duration positive(@Nullable Duration value, Duration fallback) {
+        return value == null || value.isNegative() || value.isZero() ? fallback : value;
     }
 
     /**
-     * @param hostLease how long a raid's host lease lasts in Redis; set again every {@code recovery.check-interval}
-     *                  while the raid runs. A worker aborts a raid whose host lease is gone (the host crashed): within
-     *                  about 20 s after it lapses
+     * @param hostLease       how long a raid's host lease lasts in Redis; set again every
+     *                        {@code recovery.check-interval} while the raid runs. A worker aborts a raid whose host
+     *                        lease is gone (the host crashed): within about 20 s after it lapses
+     * @param resultTtl       how long a raid's durable record and result stay in Redis after its end, for
+     *                        {@code RaidService.result} on any server (default 7 days, the raid result contract; the
+     *                        worker's {@code RAID_RESULT_TTL_SECONDS} should match)
+     * @param deadWorkerGrace how long the host lets a raid whose worker died wait for a player's server to recover it on
+     *                        another worker before aborting it (default 60 s: recovery normally takes one
+     *                        {@code recovery.check-interval})
      */
     @ConfigSerializable
-    public record Raid(@Nullable Duration hostLease) {
+    public record Raid(@Nullable Duration hostLease, @Nullable Duration resultTtl, @Nullable Duration deadWorkerGrace) {
+
+        /** A section with the host lease only (as before raid results). */
+        public Raid(@Nullable Duration hostLease) {
+            this(hostLease, null, null);
+        }
     }
 
     private static final Duration DEFAULT_FORFEIT_GRACE = Duration.ofSeconds(5);

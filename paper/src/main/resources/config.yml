@@ -50,6 +50,12 @@ raid:
   # recovery.check-interval. A worker aborts a raid whose host lease is gone (the host crashed without stopping it),
   # within about 20 s after it lapses. A host that stops aborts its raids at once.
   host-lease: 30s
+  # How long a raid's end stays readable from any server (RaidService.result), in Redis, after the raid ended. Keep it
+  # equal to the worker's RAID_RESULT_TTL_SECONDS.
+  result-ttl: 7d
+  # A raid whose worker died is recovered by a player's server on another worker; if none does within this, its host
+  # aborts it (stored as aborted, every player's battle stopped on whichever server shows it).
+  dead-worker-grace: 60s
 rewards:
   # Product of every experience bonus for these battles; the formula itself is PokeCore's (modern, level-scaled).
   experience-multiplier: 1.0

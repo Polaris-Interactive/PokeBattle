@@ -70,6 +70,17 @@ public class BattleTransport {
         return this.messaging.send(PokeBattleExchanges.worker(workerId), new RaidEndPacket(raidId, reason));
     }
 
+    /**
+     * Asks the other servers to stop a battle with no winner, wherever it is shown: a raid's host stopping a player's
+     * battle on another shard when the raid's worker does not answer. Goes to the shared
+     * {@link PokeBattleExchanges#SHARD_CONTROL} exchange (never a per-server one: a server that is down has none, and a
+     * publish to a missing exchange closes this server's channel), as the same {@link BattleEndPacket} a worker gets;
+     * a server acts only on {@code aborted}, and only for a battle it shows.
+     */
+    public CompletableFuture<Void> abortElsewhere(UUID battleId, String reason) {
+        return this.messaging.send(PokeBattleExchanges.SHARD_CONTROL, new BattleEndPacket(battleId, "aborted", reason));
+    }
+
     private CompletableFuture<@Nullable BattleStartReplyPacket> ask(Packet packet, Duration timeout, int attempts) {
         return this.messaging.sendWithReply(PokeBattleExchanges.START, packet, timeout)
                 .<BattleStartReplyPacket>thenApply(reply -> {

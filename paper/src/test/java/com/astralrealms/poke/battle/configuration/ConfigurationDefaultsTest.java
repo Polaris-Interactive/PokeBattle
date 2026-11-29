@@ -31,6 +31,8 @@ class ConfigurationDefaultsTest {
             assertThat(staging.particle()).isEqualTo("end_rod");
             assertThat(staging.interval()).isEqualTo(Duration.ofMillis(500));
             assertThat(configuration.raidOrDefault().hostLease()).isEqualTo(Duration.ofSeconds(30));
+            assertThat(configuration.raidOrDefault().resultTtl()).isEqualTo(Duration.ofDays(7));
+            assertThat(configuration.raidOrDefault().deadWorkerGrace()).isEqualTo(Duration.ofSeconds(60));
         }
     }
 
