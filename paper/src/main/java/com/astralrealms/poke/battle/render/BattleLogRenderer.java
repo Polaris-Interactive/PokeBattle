@@ -94,9 +94,26 @@ public class BattleLogRenderer {
                     .registerDirect("left", line.arg(1))
                     .registerDirect("bars", line.arg(2)))
                     : null;
+            // |polaris-raid|shield|<boss>|<n>, |polaris-raid|life|p1|<lives>|<max>, |polaris-raid|return|<creature>,
+            // |polaris-raid|status|...|<state>: raid moments (the status itself is for the HUD)
+            case "polaris-raid" -> this.raid(line);
             case "polaris-timer" -> line.arg(0).equals(Battle.PLAYER_SIDE)
                     ? PokeBattleMessages.LOG_TIMER.component()
                     : null;
+            default -> null;
+        };
+    }
+
+    private @Nullable Component raid(ProtocolLine line) {
+        return switch (line.arg(0)) {
+            case "shield" -> PokeBattleMessages.LOG_RAID_SHIELD.component(this.creature(line.arg(1))
+                    .registerDirect("shield", line.arg(2)));
+            case "life" -> (line.arg(2).equals("0") ? PokeBattleMessages.LOG_RAID_OUT : PokeBattleMessages.LOG_RAID_LIFE_LOST)
+                    .component(new PlaceholderContainer()
+                            .registerDirect("lives", line.arg(2))
+                            .registerDirect("max-lives", line.arg(3)));
+            case "return" -> PokeBattleMessages.LOG_RAID_RETURN.component(this.creature(line.arg(1)));
+            case "status" -> line.arg(6).equals("skip") ? PokeBattleMessages.LOG_RAID_SKIP.component() : null;
             default -> null;
         };
     }

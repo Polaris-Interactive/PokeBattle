@@ -60,7 +60,8 @@ public record FieldView(UUID battleId, int turn, List<ChoiceView.Creature> allie
             if (opponent != null)
                 foe = ChoiceView.creature(Names.foe(opponent), opponent.species(),
                         opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false,
-                        slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null);
+                        slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null,
+                        slot == 0 ? battle.tracker().raid() : null);
             foes.add(foe);
         }
         return new FieldView(battle.id(), battle.tracker().turn(), allies, foes);
@@ -113,13 +114,31 @@ public record FieldView(UUID battleId, int turn, List<ChoiceView.Creature> allie
      * creature.
      */
     public static Component bossBars(ChoiceView.Creature creature) {
+        Component raid = raidStatus(creature);
         BattleTracker.BossBars bars = creature.boss();
         if (bars == null)
-            return Component.empty();
+            return raid;
         return PokeBattleMessages.BOSS_BARS.component(new PlaceholderContainer()
-                .registerDirect("left", bars.left())
-                .registerDirect("bars", bars.total())
-                .registerDirect("bar", bars.current()));
+                        .registerDirect("left", bars.left())
+                        .registerDirect("bars", bars.total())
+                        .registerDirect("bar", bars.current()))
+                .append(raid);
+    }
+
+    /**
+     * A raid boss's line after its name ({@code raid-status}: shield marker, turn x/limit, the player's lives), empty
+     * outside raids. Its HP bar is the creature's own: the raid's HP, as a percentage.
+     */
+    public static Component raidStatus(ChoiceView.Creature creature) {
+        BattleTracker.RaidStatus raid = creature.raid();
+        if (raid == null)
+            return Component.empty();
+        return PokeBattleMessages.RAID_STATUS.component(new PlaceholderContainer()
+                .registerDirect("turn", raid.turn())
+                .registerDirect("limit", raid.turnLimit())
+                .registerDirect("lives", raid.lives())
+                .registerDirect("max-lives", raid.maxLives())
+                .registerDirect("shield", raid.shield() ? PokeBattleMessages.RAID_SHIELD.component() : Component.empty()));
     }
 
     /**

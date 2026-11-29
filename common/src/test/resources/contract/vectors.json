@@ -298,4 +298,104 @@
   },
   "id" : 9,
   "hex" : "090192f5a83c4d7e6f8a9b0c1d2e3f4a5b07737061776e2d32"
+}, {
+  "packet" : "RaidStartPacket",
+  "fields" : {
+    "raidId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a6c",
+    "shardId" : "ressource-1",
+    "format" : "polarisraid",
+    "seed" : "sodium,0123456789abcdef",
+    "turnTimerSeconds" : 40,
+    "allowBag" : false,
+    "players" : [ {
+      "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a7d",
+      "playerId" : "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "name" : "Dresseuse Élise",
+      "team" : "Emberling|||kindle|tackle,embertap||||||50|",
+      "mega" : true
+    }, {
+      "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a8e",
+      "playerId" : "7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "name" : "Joueur 2",
+      "team" : "Pebblit|||sturdy|tackle||||||40|",
+      "mega" : false
+    } ],
+    "bossTeam" : "Bigboulder|||sturdy|||||31,31,31,31,31,31||80|",
+    "bossMaxHp" : 21600,
+    "bossAi" : "trainer",
+    "lives" : 4,
+    "turnLimit" : 30,
+    "shields" : [ {
+      "atPermille" : 500,
+      "turns" : 2,
+      "damagePermille" : 500,
+      "areaMove" : ""
+    }, {
+      "atPermille" : 250,
+      "turns" : 2,
+      "damagePermille" : 500,
+      "areaMove" : "rockslide"
+    } ]
+  },
+  "id" : 10,
+  "hex" : "0a0192f5a83c4d7e6f8a9b0c1d2e3f4a6c0b726573736f757263652d310b706f6c617269737261696417736f6469756d2c303132333435363738396162636465662800020192f5a83c4d7e6f8a9b0c1d2e3f4a7d6f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f1044726573736575736520c3896c6973652b456d6265726c696e677c7c7c6b696e646c657c7461636b6c652c656d6265727461707c7c7c7c7c7c35307c010192f5a83c4d7e6f8a9b0c1d2e3f4a8e7a2b3c4d5e6f4a7b8c9d0e1f2a3b4c5d084a6f75657572203220506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c34307c002e426967626f756c6465727c7c7c7374757264797c7c7c7c7c33312c33312c33312c33312c33312c33317c7c38307ce0a80107747261696e6572041e02f40302f40300fa0102f40309726f636b736c696465"
+}, {
+  "packet" : "RaidEndPacket",
+  "fields" : {
+    "raidId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a6c",
+    "reason" : "host stopping"
+  },
+  "id" : 11,
+  "hex" : "0b0192f5a83c4d7e6f8a9b0c1d2e3f4a6c0d686f73742073746f7070696e67"
+}, {
+  "packet" : "RaidTurnPacket",
+  "fields" : {
+    "raidId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a6c",
+    "turn" : 7,
+    "turnLimit" : 30,
+    "bossHp" : 10800,
+    "bossMaxHp" : 21600,
+    "shield" : 1,
+    "shieldTriggered" : true,
+    "players" : [ {
+      "playerId" : "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "livesLeft" : 3,
+      "damage" : 6400,
+      "state" : "act"
+    }, {
+      "playerId" : "7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "livesLeft" : 0,
+      "damage" : 4400,
+      "state" : "out"
+    } ]
+  },
+  "id" : 12,
+  "hex" : "0c0192f5a83c4d7e6f8a9b0c1d2e3f4a6c071eb054e0a8010101026f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f038032036163747a2b3c4d5e6f4a7b8c9d0e1f2a3b4c5d00b022036f7574"
+}, {
+  "packet" : "RaidEndedPacket",
+  "fields" : {
+    "raidId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a6c",
+    "outcome" : "victory",
+    "reason" : "victory",
+    "turns" : 18,
+    "bossHp" : 0,
+    "bossMaxHp" : 21600,
+    "players" : [ {
+      "playerId" : "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a7d",
+      "damage" : 15000,
+      "livesLost" : 1,
+      "livesLeft" : 3,
+      "present" : true
+    }, {
+      "playerId" : "7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4a8e",
+      "damage" : 6600,
+      "livesLost" : 4,
+      "livesLeft" : 0,
+      "present" : false
+    } ]
+  },
+  "id" : 13,
+  "hex" : "0d0192f5a83c4d7e6f8a9b0c1d2e3f4a6c07766963746f727907766963746f72791200e0a801026f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f0192f5a83c4d7e6f8a9b0c1d2e3f4a7d98750103017a2b3c4d5e6f4a7b8c9d0e1f2a3b4c5d0192f5a83c4d7e6f8a9b0c1d2e3f4a8ec833040000"
 } ]

@@ -200,3 +200,21 @@ hit-damage-foe: "<bold><#FF5555>-%amount% %"
 boss-bars: " <dark_red>Barre <white>%bar%</white>/%bars%"
 # A boss lost a bar that was not its last: its HP is refilled (no faint, no experience).
 log-boss-bar-broken: "%pokemon% <gold>perd une barre de PV !</gold> <gray>(%left%/%bars% restantes)"
+# Raids (RaidService): each player fights their own battle against the raid boss. After the boss's name on the HUD
+# card, the screen overlay and the choice dialog: %shield% (raid-shield while the boss's shield is up, else empty),
+# %turn%/%limit% the raid turn, %lives%/%max-lives% the player's lives.
+raid-status: "%shield% <gray>Tour <white>%turn%</white>/%limit% · Vies <white>%lives%</white>/%max-lives%"
+raid-shield: " <aqua>⛨ Bouclier</aqua>"
+# The boss raised a shield (%shield%: 1 for the first): it takes less damage and hits every player for a few turns.
+log-raid-shield: "%pokemon% <aqua>se protège derrière un bouclier !</aqua>"
+# The player's creature was knocked out: a life lost (%lives% left of %max-lives%).
+log-raid-life-lost: "<red>Vous perdez une vie !</red> <gray>(%lives%/%max-lives%)"
+log-raid-out: "<red>Vous n'avez plus de vies : vous ne pouvez plus agir dans ce raid."
+# The knocked-out creature misses this turn, then comes back.
+log-raid-skip: "<gray>Votre Pokémon récupère : vous passez ce tour."
+log-raid-return: "%pokemon% <green>revient au combat !"
+# The raid's end, for each player (rewards are the raid plugin's).
+raid-won: "<success>Le boss du raid est vaincu !"
+raid-lost: "<error>Le raid a échoué..."
+raid-aborted: "<warning>Le raid a été interrompu."
+raid-not-started: "<error>Le raid n'a pas pu commencer."

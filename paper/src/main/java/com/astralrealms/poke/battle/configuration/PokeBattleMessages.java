@@ -166,6 +166,17 @@ public enum PokeBattleMessages implements MessageEnum {
     HIT_DAMAGE_FOE,
     BOSS_BARS,
     LOG_BOSS_BAR_BROKEN,
+    RAID_STATUS,
+    RAID_SHIELD,
+    LOG_RAID_SHIELD,
+    LOG_RAID_LIFE_LOST,
+    LOG_RAID_OUT,
+    LOG_RAID_SKIP,
+    LOG_RAID_RETURN,
+    RAID_WON,
+    RAID_LOST,
+    RAID_ABORTED,
+    RAID_NOT_STARTED,
     ;
 
     @Setter

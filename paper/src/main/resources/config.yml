@@ -45,6 +45,11 @@ recovery:
   # Tries at writing a settlement the database refused (unreachable...), check-interval apart, before giving up.
   settle-attempts: 3
 
+raid:
+  # A raid's host (the server that started it) keeps a lease in Redis while it runs, set again every
+  # recovery.check-interval. A worker aborts a raid whose host lease is gone (the host crashed without stopping it),
+  # within about 20 s after it lapses. A host that stops aborts its raids at once.
+  host-lease: 30s
 rewards:
   # Product of every experience bonus for these battles; the formula itself is PokeCore's (modern, level-scaled).
   experience-multiplier: 1.0

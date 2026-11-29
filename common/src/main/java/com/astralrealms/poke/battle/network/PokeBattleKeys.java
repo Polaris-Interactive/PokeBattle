@@ -20,6 +20,8 @@ import lombok.experimental.UtilityClass;
  *     <li>{@link #worker}: hash {@code instance, battles, capacity, startedAt}, a heartbeat with a TTL of a few
  *     seconds. A missing key, or another {@code instance} than the battle's, means its battles are lost with it.</li>
  *     <li>{@link #playerBattle}: the battle a player is in, the per-player lock.</li>
+ *     <li>{@link #raidHost}: a raid's host lease. A raid's own record is a {@link #battle} hash under the raid id (its
+ *     start and its log); each player's mirror battle is a {@link #battle} hash with a {@code raid} field.</li>
  * </ul>
  */
 @UtilityClass
@@ -41,6 +43,14 @@ public class PokeBattleKeys {
 
     public static String worker(String workerId) {
         return PREFIX + "worker:" + workerId;
+    }
+
+    /**
+     * Set by a raid's host shard with a short TTL, refreshed while the raid runs: the worker aborts a raid whose host is
+     * gone (crashed without stopping it).
+     */
+    public static String raidHost(UUID raidId) {
+        return PREFIX + "raid:" + raidId + ":host";
     }
 
     public static String playerBattle(UUID playerId) {

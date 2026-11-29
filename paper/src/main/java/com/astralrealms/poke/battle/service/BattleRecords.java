@@ -18,6 +18,7 @@ import com.astralrealms.poke.battle.model.BattleContext;
 import com.astralrealms.poke.battle.network.PokeBattleKeys;
 import com.astralrealms.poke.battle.network.PokeBattlePacketRegistry;
 import com.astralrealms.poke.battle.network.packet.BattleEndedPacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndedPacket;
 
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.SetArgs;
@@ -239,6 +240,40 @@ public class BattleRecords {
                 .hset(PokeBattleKeys.battle(battleId), "shardId", shardId)
                 .toCompletableFuture()
                 .thenApply(_ -> null));
+    }
+
+    /**
+     * The raid host's lease ({@link PokeBattleKeys#raidHost}): set again while the raid runs, the worker aborts it once
+     * it is gone.
+     */
+    public CompletableFuture<Void> leaseRaidHost(UUID raidId, String shardId, Duration ttl) {
+        return this.cache.runAsync(commands -> commands
+                .set(PokeBattleKeys.raidHost(raidId), shardId, SetArgs.Builder.px(ttl.toMillis()))
+                .toCompletableFuture()
+                .thenApply(_ -> null));
+    }
+
+    public CompletableFuture<Void> releaseRaidHost(UUID raidId) {
+        return this.cache.runAsync(commands -> commands
+                .del(PokeBattleKeys.raidHost(raidId))
+                .toCompletableFuture()
+                .thenApply(_ -> null));
+    }
+
+    /**
+     * The end the worker left for a raid (its record is a battle hash under the raid id), empty while it runs or once
+     * forgotten.
+     */
+    public CompletableFuture<Optional<RaidEndedPacket>> raidEnded(UUID raidId) {
+        return this.cache.runAsync(commands -> commands
+                .hget(PokeBattleKeys.battle(raidId), "ended")
+                .toCompletableFuture()
+                .thenApply(encoded -> {
+                    if (encoded == null)
+                        return Optional.empty();
+                    Packet packet = this.deserializer.deserialize(Base64.getDecoder().decode(encoded));
+                    return packet instanceof RaidEndedPacket ended ? Optional.of(ended) : Optional.empty();
+                }));
     }
 
     public CompletableFuture<Void> saveContext(BattleContext context, Duration ttl) {

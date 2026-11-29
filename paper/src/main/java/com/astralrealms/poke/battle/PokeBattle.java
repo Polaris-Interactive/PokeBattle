@@ -27,6 +27,7 @@ import com.astralrealms.poke.battle.network.PokeBattlePacketRegistry;
 import com.astralrealms.poke.battle.network.ShardPacketListener;
 import com.astralrealms.poke.battle.service.BattleLocks;
 import com.astralrealms.poke.battle.service.BattleRecords;
+import com.astralrealms.poke.battle.raid.RaidServiceImpl;
 import com.astralrealms.poke.battle.service.BattleServiceImpl;
 import com.astralrealms.poke.battle.service.MegaRings;
 import com.astralrealms.poke.battle.ui.BattleStages;
@@ -66,6 +67,8 @@ public final class PokeBattle extends AstralPaperPlugin {
 
     // Services
     private BattleServiceImpl battles;
+    /** The raids this server hosts. */
+    private RaidServiceImpl raids;
     /** {@code mega.yml}, with merged defaults. */
     private volatile MegaConfiguration mega = MegaConfiguration.NONE;
     /** Who carries the Mega Ring; the progression fact {@code mega.ring}. */
@@ -89,8 +92,10 @@ public final class PokeBattle extends AstralPaperPlugin {
         // Services
         this.megaRings = new MegaRings(this);
         String shardId = AstralPaperAPI.serverInformation().id();
-        this.battles = new BattleServiceImpl(this, new BattleTransport(this.messaging), new BattleLocks(this.cache),
-                new BattleRecords(this.cache), shardId);
+        BattleTransport transport = new BattleTransport(this.messaging);
+        BattleRecords records = new BattleRecords(this.cache);
+        this.battles = new BattleServiceImpl(this, transport, new BattleLocks(this.cache), records, shardId);
+        this.raids = new RaidServiceImpl(this, this.battles, transport, records, shardId);
         this.dialogs = new ChoiceDialogs(this.battles, this.configuration.dialog().moveColumns());
         DialogUi dialogUi = new DialogUi(this::dialogs);
         BattleUi chosen = dialogUi;
@@ -110,7 +115,7 @@ public final class PokeBattle extends AstralPaperPlugin {
         PacedUi paced = new PacedUi(this, new StagedUi(this, chosen, actors, effects));
         this.registerListeners(paced);
         this.ui = paced;
-        this.messaging.registerExchange(PokeBattleExchanges.shard(shardId), new ShardPacketListener(this, this.battles));
+        this.messaging.registerExchange(PokeBattleExchanges.shard(shardId), new ShardPacketListener(this, this.battles, this.raids));
         PokeBattleAPI.initialize(new PokeBattleApiImpl(this));
         // PokeCore refuses to hold (daycare, gym...) a creature of a player in a battle
         this.getServer().getServicesManager().register(BattleStatus.class, this.battles::inBattle, this,
@@ -141,8 +146,11 @@ public final class PokeBattle extends AstralPaperPlugin {
 
         // Tasks: recover the battles of dead workers, settle ends this server missed
         long checkInterval = this.configuration.recoveryOrDefault().checkInterval().toMillis();
-        this.getServer().getAsyncScheduler().runAtFixedRate(this, _ -> this.battles.checkBattles(), checkInterval,
-                checkInterval, TimeUnit.MILLISECONDS);
+        this.getServer().getAsyncScheduler().runAtFixedRate(this, _ -> {
+            this.battles.checkBattles();
+            // The raids hosted here keep their workers running them
+            this.raids.refreshLeases();
+        }, checkInterval, checkInterval, TimeUnit.MILLISECONDS);
 
         // Commands
         this.registerAsyncCompletion("species", _ -> PokeCoreAPI.get()
@@ -161,6 +169,9 @@ public final class PokeBattle extends AstralPaperPlugin {
 
         if (this.megaRings != null)
             this.megaRings.stop();
+        // Raids first: their players' battles end with them
+        if (this.raids != null)
+            this.raids.shutdown();
         if (this.battles != null)
             this.battles.shutdown();
         if (this.ui != null)

@@ -16,6 +16,8 @@ import com.astralrealms.poke.battle.network.packet.BattleEndPacket;
 import com.astralrealms.poke.battle.network.packet.BattleRecoverPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartReplyPacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndPacket;
+import com.astralrealms.poke.battle.network.packet.RaidStartPacket;
 
 /**
  * This server's side of the battle protocol: starts go to the shared start queue (the first worker with room takes
@@ -49,6 +51,23 @@ public class BattleTransport {
     public CompletableFuture<@Nullable BattleStartReplyPacket> recover(UUID battleId, String shardId, Duration timeout,
                                                                        int attempts) {
         return this.ask(new BattleRecoverPacket(battleId, shardId), timeout, attempts);
+    }
+
+    /**
+     * Publishes a raid start, again with the same raid id while no worker answers.
+     *
+     * @return the worker's reply (its battle id is the raid id), or null when none answered in time
+     */
+    public CompletableFuture<@Nullable BattleStartReplyPacket> startRaid(RaidStartPacket packet, Duration timeout,
+                                                                         int attempts) {
+        return this.ask(packet, timeout, attempts);
+    }
+
+    /**
+     * Stops a raid with no winner; its end comes back as a {@code RaidEndedPacket}.
+     */
+    public CompletableFuture<Void> endRaid(String workerId, UUID raidId, String reason) {
+        return this.messaging.send(PokeBattleExchanges.worker(workerId), new RaidEndPacket(raidId, reason));
     }
 
     private CompletableFuture<@Nullable BattleStartReplyPacket> ask(Packet packet, Duration timeout, int attempts) {

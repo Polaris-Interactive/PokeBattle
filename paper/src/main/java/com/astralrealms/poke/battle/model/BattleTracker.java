@@ -38,6 +38,8 @@ public class BattleTracker {
     private final Set<String> megas = new LinkedHashSet<>();
     /** By side ({@code p2}...), its boss's bars as the last {@code |polaris-boss|} line told them. */
     private final Map<String, BossBars> bosses = new HashMap<>();
+    /** In a raid, the player's raid as the last {@code |polaris-raid|status|} line told it; null otherwise. */
+    private @Nullable RaidStatus raid;
     private @Nullable Capture capture;
     private int turn;
     /** Creatures each side has on the field at once: 1 in singles, 2 in doubles. */
@@ -77,6 +79,16 @@ public class BattleTracker {
     }
 
     /**
+     * The player's raid at a turn's start ({@code |polaris-raid|status|<turn>|<limit>|<lives>|<max lives>|<shield 0|1>|<state>}).
+     *
+     * @param shield the boss's shield is up
+     * @param state  {@code act}, {@code skip} (their creature was knocked out: it misses this turn) or {@code out} (no
+     *               lives left)
+     */
+    public record RaidStatus(int turn, int turnLimit, int lives, int maxLives, boolean shield, String state) {
+    }
+
+    /**
      * @param side the viewing side, {@code p1}...
      */
     public BattleTracker(String side) {
@@ -95,6 +107,7 @@ public class BattleTracker {
             case "gametype" -> this.slots = Math.max(this.slots, slots(line.arg(0)));
             case "polaris-ball" -> this.onBall(line);
             case "polaris-boss" -> this.onBoss(line);
+            case "polaris-raid" -> this.onRaid(line);
             case "detailschange" -> this.onDetailsChange(PokemonRef.parse(line.arg(0)), line.arg(1));
             case "-mega" -> {
                 PokemonRef ref = PokemonRef.parse(line.arg(0));
@@ -228,6 +241,24 @@ public class BattleTracker {
         if (total < 1 || left < 1 || left > total)
             return;
         this.bosses.put(who.substring(0, 2), new BossBars(left, total));
+    }
+
+    private void onRaid(ProtocolLine line) {
+        if (!line.arg(0).equals("status"))
+            return;
+        try {
+            this.raid = new RaidStatus(Integer.parseInt(line.arg(1)), Integer.parseInt(line.arg(2)),
+                    Integer.parseInt(line.arg(3)), Integer.parseInt(line.arg(4)), line.arg(5).equals("1"), line.arg(6));
+        } catch (NumberFormatException ignored) {
+            // A malformed line changes nothing
+        }
+    }
+
+    /**
+     * The player's raid at the current turn's start, null outside raids (or before the first turn).
+     */
+    public @Nullable RaidStatus raid() {
+        return this.raid;
     }
 
     /**

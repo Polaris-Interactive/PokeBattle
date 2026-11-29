@@ -145,6 +145,51 @@ faint, no switch, no experience for that bar (the last one faints as usual and g
   (contract vectors regenerated): deploy PokeBattle and the worker together. `BattleEndedPacket` reads its boss only
   when bytes remain, so an end record stored in Redis by the code before bosses still settles (with no boss).
 
+## Raids (1 to 4 players against one boss)
+
+`PokeBattleAPI.get().raids().start(RaidRequest)` → `CompletableFuture<RaidHandle>` (fails with a `RaidStartException`
+carrying a `BattleStartResult` and the player at fault, wrapped in a `CompletionException` by dependent stages).
+
+- **Design:** Showdown has no 4-vs-1 format. Every player fights **their own battle against a mirror of the boss**
+  (format `polarisraid`, side p1, an ordinary battle of this server: locks, presenter, HUD, recovery, re-attach), and
+  the worker coordinates the mirrors turn by turn (see the worker README, "Raids"): the boss's real HP, status and stat
+  stages are summed and set back in every mirror; it attacks one standing player at random first; shields; lives; the
+  turn limit; damage per player.
+- `RaidRequest(players, boss, rules, tag)`: 1 to 4 `RaidPlayer(player, lead)` on this server (no late join);
+  `RaidBoss.of(species, form, level)` + `withMaxHp` (**absolute max HP**: the caller applies the star and player-count
+  multipliers to `RaidService.ownMaxHp(species, form, level)`), `withMoves` (empty: the worker picks the first Random
+  Battle set of a final form, else the last four level-up moves), `withAbility`, `withNature`, `withIvs` (default 31),
+  `withNickname`; `RaidRules.of(lives, turnLimit)` + `withShields(RaidShield(atHpFraction, turns,
+  damageTakenMultiplier, areaMove | null = boss pick, "boss-pick" too))`, `withBag`, `withMega`, `withAi` (default
+  `trainer`), `withTurnTimer` (0: `battle.turn-timer-seconds`). Every number is the caller's content; nothing GDD-specific
+  is built in.
+- **Each player's battle writes nothing** (no condition, experience or capture; everyone enters at full health) and
+  never ends on a disconnection: the worker passes a turn whose timer runs out. A KO'd creature costs a life, skips the
+  next turn, then comes back at full HP. Its `BattleEndEvent` is `WON` (victory), `LOST` (defeat) or `ABORTED`; the
+  player gets `raid-won|lost|aborted`, rewards are the caller's.
+- `RaidHandle`: `raidId`, `players`, `battleOf(player)`, `tag`, `result()` (completes after `RaidEndedEvent`),
+  `abort(reason)`. `RaidService`: `find`, `raidOf(player)`, `result(raidId)` (the end kept in Redis, for a host that
+  restarted), `ownMaxHp`.
+- **Events (host server, usually async):** `RaidStartPreEvent` (cancellable: `REFUSED`), `RaidStartEvent(raidId,
+  players, tag)`, `RaidTurnEvent(raidId, turn, turnLimit, bossHp, bossMaxHp, shield (1-based, 0 none),
+  shieldTriggered, players[playerId, livesLeft, damage, state act|skip|out|left], tag)` with `bossHpFraction()`,
+  `shieldActive()` (in order, an older turn dropped), `RaidEndedEvent(RaidResult(raidId, outcome VICTORY|DEFEAT_LIVES|
+  DEFEAT_TURNS|ABORTED, reason, turns, bossHp, bossMaxHp, players[playerId, battleId, damage, damageFraction,
+  livesLost, livesLeft, present], tag))`.
+- **Recovery:** a dead worker's raid is **resumed** on another worker (replayed from its Redis log) as soon as a
+  player's server recovers their battle. The host keeps a lease (`raid.host-lease`, 30 s, refreshed every
+  `recovery.check-interval`): a host that **stops aborts** its raids at once (`host stopping`, `RaidEndedEvent ABORTED`
+  fired locally), one that **crashes** has them aborted by the worker ~10-20 s after its lease lapses (read the end
+  back with `result(raidId)`). An abort the worker never confirms is taken as aborted after twice `battle.end-timeout`, **finally**: the stop is
+  sent again, every player's own battle on the host is stopped (`abort`, each released as aborted if the worker never
+  answers), `RaidEndedEvent ABORTED` fires and a later end from the worker is dropped; the lease goes too.
+- **HUD/dialog/overlay:** after the boss's name, `raid-status` (`%shield%` = `raid-shield` while it is up, `%turn%/
+  %limit%`, `%lives%/%max-lives%`); the boss's HP bar is the raid's (a percentage). Log: `log-raid-shield`,
+  `log-raid-life-lost`, `log-raid-out`, `log-raid-skip`, `log-raid-return`. The other players' damage shows as a hit on
+  the boss when the turn re-syncs it.
+- Protocol: `RaidStartPacket` 0x0A, `RaidEndPacket` 0x0B, `RaidTurnPacket` 0x0C, `RaidEndedPacket` 0x0D (contract
+  vectors regenerated): deploy PokeBattle and the worker together.
+
 ## API
 
 - `PokeBattleAPI.get().battles()`: `start(BattleRequest)`, `battleOf`, `inBattle`, `abort`.
@@ -153,7 +198,9 @@ faint, no switch, no experience for that bar (the last one faints as usual and g
   experienceMultiplier, mega, disconnect)` (`withMega`, `withDisconnect`), `DisconnectPolicy` (`HOLD`, `FORFEIT`),
   `TrainerOpponent(name, team, ai, bag)` (`DEFAULT_AI`, `withAi`, `withBag`), `AiBagItem(item, count)`.
 - Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent` (`boss()`, `bossKnockedOutBy()`, `endMayFollow()`),
-  `MegaEvolvePreEvent`, `MegaEvolvedEvent`, `BossBarBrokenEvent`.
+  `MegaEvolvePreEvent`, `MegaEvolvedEvent`, `BossBarBrokenEvent`; raids: `RaidStartPreEvent`, `RaidStartEvent`,
+  `RaidTurnEvent`, `RaidEndedEvent`.
+- `PokeBattleAPI.get().raids()`: `RaidService` (see "Raids").
 - Pokédex: once a worker has taken a battle, every creature of the opponent's side (the wild creature, or the
   trainer's whole team) is marked as seen in the player's Pokédex through PokeCore's
   `PokedexService.markSeen(player, species, form, SeenSource.BATTLE)` (first time only for its event and analytics).
@@ -166,6 +213,10 @@ Through PokeCore's `PokeAnalytics` (`PokeBattleAnalytics`, declared at enable; P
 |---|---|---|
 | `battle_mega_used` | 1 | `battle_id`, `format`, `mega_side` (`player`, `opponent`), `species`, `mega_forme`, `stone`, `turn` |
 | `battle_boss_bar_broken` | 1 | `battle_id`, `format`, `bar_index` (the bar that fell, 1 first), `bars_total`, `bars_left` (the refilled one included), `turn` |
+| `raid_battle_ended` | 1 | on the raid's host: `raid_id`, `outcome` (`victory`, `defeat_lives`, `defeat_turns`, `aborted`), `turns`, `players_count` |
+| `raid_shield_triggered` | 1 | on the raid's host: `raid_id`, `shield_index` (1 first), `turn` |
+
+Raids send no per-turn event (too chatty): `RaidTurnEvent` is there for content that needs it.
 
 PokeBattle sends no battle-end event of its own (none existed before bosses either): the boss outcome reaches content
 through `BattleEndEvent.boss()`, and the caller (PokeSpawn Barons) tracks its own end analytics.
@@ -175,6 +226,7 @@ through `BattleEndEvent.boss()`, and the caller (PokeSpawn Barons) tracks its ow
 | Key | Default | |
 |---|---|---|
 | `battle.forfeit-grace` | `5s` | `FORFEIT` battles: time away before the loss |
+| `raid.host-lease` | `30s` | a raid host's lease in Redis; the worker aborts a raid whose host lease is gone |
 | `mega.yml` `ring-item` | `""` | the Mega Ring's global key; empty: nobody can Mega Evolve (poke-content sets it) |
 | `mega.yml` `refresh-interval` | `30s` | inventory re-check for the ring |
 
