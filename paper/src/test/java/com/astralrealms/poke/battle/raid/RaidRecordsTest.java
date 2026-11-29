@@ -15,7 +15,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import com.astralrealms.poke.battle.api.raid.RaidStatus;
+import com.astralrealms.poke.battle.network.PokeBattleExchanges;
+import com.astralrealms.poke.battle.network.ShardControlListener;
 import com.astralrealms.poke.battle.network.packet.BattleEndPacket;
+import com.astralrealms.poke.battle.network.packet.RaidEndPacket;
 import com.astralrealms.poke.battle.network.packet.RaidEndedPacket;
 import com.astralrealms.poke.battle.network.packet.RaidPlayerResult;
 import com.astralrealms.poke.battle.network.packet.RaidPlayerTurn;
@@ -184,7 +187,7 @@ class RaidRecordsTest {
         UUID onB = UUID.randomUUID();
         UUID alsoOnB = UUID.randomUUID();
         UUID onC = UUID.randomUUID();
-        UUID onDown = UUID.randomUUID();
+        UUID onCrashed = UUID.randomUUID();
         UUID ended = UUID.randomUUID();
         UUID unknown = UUID.randomUUID();
         Map<UUID, State> states = Map.of(
@@ -192,17 +195,59 @@ class RaidRecordsTest {
                 onB, new State(Status.DEAD, "w1", "shard-b"),
                 alsoOnB, new State(Status.ALIVE, "w2", "shard-b"),
                 onC, new State(Status.DEAD, "w1", "shard-c"),
-                onDown, new State(Status.DEAD, "w1", "shard-down"),
+                onCrashed, new State(Status.DEAD, "w1", "shard-crashed"),
                 ended, new State(Status.ENDED, "w1", "shard-c"));
-        Set<String> up = Set.of("host", "shard-b", "shard-c");
 
-        RaidRecords.Routes routes = RaidRecords.route(List.of(here, onB, alsoOnB, onC, onDown, ended, unknown),
-                states, "host", up::contains);
+        RaidRecords.Routes routes = RaidRecords.route(List.of(here, onB, alsoOnB, onC, onCrashed, ended, unknown),
+                states, "host");
 
         assertThat(routes.local()).containsExactly(here, ended, unknown);
-        assertThat(routes.remote()).isEqualTo(Map.of("shard-b", List.of(onB, alsoOnB), "shard-c", List.of(onC)));
-        assertThat(routes.remote().keySet()).doesNotContain("host", "shard-down");
-        assertThat(routes.gone()).containsExactly(onDown);
+        // Every other server's battle goes to the shared control exchange, a crashed server's too: no per-server
+        // exchange is ever published to, so a server the registry still lists after its crash costs nothing
+        assertThat(routes.remote()).containsExactly(onB, alsoOnB, onC, onCrashed);
+    }
+
+    @Test
+    void aControlPacketOnlyEverAbortsABattle() {
+        UUID battleId = UUID.randomUUID();
+        BattleEndPacket abort = new BattleEndPacket(battleId, "aborted", "raid aborted");
+        assertThat(ShardControlListener.abortOf(abort)).isSameAs(abort);
+        assertThat(ShardControlListener.abortOf(new BattleEndPacket(battleId, "p2", "x"))).isNull();
+        assertThat(ShardControlListener.abortOf(new BattleEndPacket(null, "aborted", "x"))).isNull();
+        assertThat(ShardControlListener.abortOf(new RaidEndPacket(battleId, "x"))).isNull();
+    }
+
+    @Test
+    void theControlExchangeIsSharedNeverAServersOwn() {
+        assertThat(PokeBattleExchanges.SHARD_CONTROL).isEqualTo("pokebattle.shard-control");
+        assertThat(PokeBattleExchanges.SHARD_CONTROL).doesNotStartWith(PokeBattleExchanges.shard(""));
+    }
+
+    @Test
+    void aStoppingHostWaitsOnceForAllItsRaidsNotOncePerRaid() {
+        // Stores that never complete (Redis down): the wait is one budget for all of them, not one per raid
+        List<CompletableFuture<Void>> stuck = List.of(new CompletableFuture<>(), new CompletableFuture<>(),
+                new CompletableFuture<>(), new CompletableFuture<>(), new CompletableFuture<>());
+        AtomicReference<Boolean> late = new AtomicReference<>(false);
+        long started = System.nanoTime();
+
+        boolean stored = RaidServiceImpl.awaitAll(stuck, 200, () -> late.set(true));
+
+        long tookMs = (System.nanoTime() - started) / 1_000_000;
+        assertThat(stored).isFalse();
+        assertThat(late.get()).isTrue();
+        assertThat(tookMs).isLessThan(2 * 200);
+    }
+
+    @Test
+    void aStoppingHostDoesNotWaitWhenEveryAbortIsStored() {
+        AtomicReference<Boolean> late = new AtomicReference<>(false);
+        assertThat(RaidServiceImpl.awaitAll(List.of(CompletableFuture.completedFuture(null),
+                CompletableFuture.completedFuture(null)), 200, () -> late.set(true))).isTrue();
+        assertThat(late.get()).isFalse();
+        assertThat(RaidServiceImpl.awaitAll(List.of(CompletableFuture.failedFuture(new IllegalStateException("x"))),
+                200, () -> late.set(true))).isFalse();
+        assertThat(late.get()).isTrue();
     }
 
     @Test

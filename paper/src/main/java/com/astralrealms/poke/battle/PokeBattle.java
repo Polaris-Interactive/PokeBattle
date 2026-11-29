@@ -24,6 +24,7 @@ import com.astralrealms.poke.battle.listener.StagingListener;
 import com.astralrealms.poke.battle.network.BattleTransport;
 import com.astralrealms.poke.battle.network.PokeBattleExchanges;
 import com.astralrealms.poke.battle.network.PokeBattlePacketRegistry;
+import com.astralrealms.poke.battle.network.ShardControlListener;
 import com.astralrealms.poke.battle.network.ShardPacketListener;
 import com.astralrealms.poke.battle.service.BattleLocks;
 import com.astralrealms.poke.battle.service.BattleRecords;
@@ -116,6 +117,8 @@ public final class PokeBattle extends AstralPaperPlugin {
         this.registerListeners(paced);
         this.ui = paced;
         this.messaging.registerExchange(PokeBattleExchanges.shard(shardId), new ShardPacketListener(this, this.battles, this.raids));
+        // Shared by every server: a raid's host stops the battles shown elsewhere through it (never a per-server one)
+        this.messaging.registerExchange(PokeBattleExchanges.SHARD_CONTROL, new ShardControlListener(this, this.battles));
         PokeBattleAPI.initialize(new PokeBattleApiImpl(this));
         // PokeCore refuses to hold (daycare, gym...) a creature of a player in a battle
         this.getServer().getServicesManager().register(BattleStatus.class, this.battles::inBattle, this,

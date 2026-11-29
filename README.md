@@ -177,7 +177,8 @@ carrying a `BattleStartResult` and the player at fault, wrapped in a `Completion
   always ends a raid with the stored end, so `RaidEndedEvent` and every later read agree. `result(raidId)` reads it from
   any server, the host included after a restart or a crash; empty means *running or unknown*, which
   `status(raidId)` tells apart: `RUNNING` (worker beating, or worker dead while the host still holds its lease),
-  `ENDED`, `UNKNOWN` (never started, or older than the TTL). A **dead raid** (worker gone and host lease lapsed, or its
+  `ENDED`, `UNKNOWN` (no worker ever accepted it, or older than the TTL: the worker opens the durable record with
+  the raid's host, players and lives in the same step as its claim, so a raid a worker took is never `UNKNOWN`). A **dead raid** (worker gone and host lease lapsed, or its
   worker record gone) is stored as `ABORTED` (reason `raid lost`, damage and lives from its last recorded turn) the
   first time any server asks: `result` never stays empty for a dead raid (`RaidRecords.verdict`, `RaidServiceImpl.resolve`).
 - **Events (host server, usually async):** `RaidStartPreEvent` (cancellable: `REFUSED`), `RaidStartEvent(raidId,
@@ -194,9 +195,11 @@ carrying a `BattleStartResult` and the player at fault, wrapped in a `Completion
   `raid.dead-worker-grace` (60 s) is aborted by its host; one whose end the host missed is ended from the record. An
   abort the worker never confirms is taken as aborted after twice `battle.end-timeout`, **finally**: the stop is sent
   again, every player's own battle is stopped **on whichever server shows it** (here: `abort`; elsewhere: a
-  `BattleEndPacket(aborted)` on that server's shard exchange `pokebattle.shard.<id>`, routed by each battle's record,
-  only to servers AstralCore's registry lists as up, since publishing to a missing exchange closes the channel; a shard
-  obeys only `aborted` from another server), the abort is stored as the result (unless an end was stored first, which
+  `BattleEndPacket(aborted)` on the shared fanout exchange `pokebattle.shard-control`, which every server binds its
+  own exclusive queue to and acts on only for a battle it shows, routed by each battle's record; never a per-server
+  `pokebattle.shard.<id>` exchange, which is gone with a crashed server while AstralCore's registry still lists it for
+  up to a minute, and a publish to a missing exchange closes the sender's channel; a server obeys only `aborted` from
+  another server), the abort is stored as the result (unless an end was stored first, which
   then wins), `RaidEndedEvent` fires and a later end from the worker is dropped; the lease goes too.
 - **HUD/dialog/overlay:** after the boss's name, `raid-status` (`%shield%` = `raid-shield` while it is up, `%turn%/
   %limit%`, `%lives%/%max-lives%`); the boss's HP bar is the raid's (a percentage). Log: `log-raid-shield`,

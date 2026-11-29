@@ -30,4 +30,10 @@ class BattleRecordsTest {
         assertThat(states.get(first)).isEqualTo(new BattleRecords.State(BattleRecords.Status.ALIVE, "w1", "shard-a"));
         assertThat(states.get(second)).isEqualTo(new BattleRecords.State(BattleRecords.Status.MISSING, null, null));
     }
+
+    @Test
+    void aRaidTurnNeverLeavesTheDurableRecordWithoutATimeToLive() {
+        // No Redis in these tests: the script itself must set the turn and the TTL together (a turn may come first)
+        assertThat(BattleRecords.RECORD_RAID_TURN).contains("HSET", "'turn'", "PEXPIRE", "ARGV[2]");
+    }
 }

@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -129,36 +128,32 @@ public class RaidRecords {
      * Where an abort goes to stop each player's battle.
      *
      * @param local  battles to stop on this server: shown here, or no server known (stopping one not here does nothing)
-     * @param remote by server: battles another server that is up shows, stopped there through its shard exchange
-     * @param gone   battles a server that is down showed: nothing runs them now (their player gets the end where they
-     *               come back), and publishing to a missing exchange would cost this server its channel
+     * @param remote battles another server shows, by their record: stopped through the shared control exchange
+     *               ({@code BattleTransport#abortElsewhere}), which whatever server shows one acts on; one whose server
+     *               is down is shown nowhere, so nobody acts (its player gets the end where they come back)
      */
-    public record Routes(List<UUID> local, Map<String, List<UUID>> remote, List<UUID> gone) {
+    public record Routes(List<UUID> local, List<UUID> remote) {
     }
 
     /**
      * Routes the abort of a raid's player battles from their records: the server each one reports to. An ended battle
-     * goes nowhere else (its server settles it from its record).
+     * goes nowhere else (its server settles it from its record). No server registry is read: whether another server
+     * is up never decides where an abort goes (the registry lags a crash by up to a minute).
      *
      * @param states each battle's record, missing for none
-     * @param online whether a server is up
      */
-    public static Routes route(Collection<UUID> battleIds, Map<UUID, BattleRecords.State> states, String localShard,
-                               Predicate<String> online) {
+    public static Routes route(Collection<UUID> battleIds, Map<UUID, BattleRecords.State> states, String localShard) {
         List<UUID> local = new ArrayList<>();
-        Map<String, List<UUID>> remote = new LinkedHashMap<>();
-        List<UUID> gone = new ArrayList<>();
+        List<UUID> remote = new ArrayList<>();
         for (UUID battleId : battleIds) {
             BattleRecords.State state = states.get(battleId);
             String shard = state == null ? null : state.shardId();
             if (shard == null || shard.equals(localShard) || state.status() == BattleRecords.Status.ENDED
                 || state.status() == BattleRecords.Status.MISSING)
                 local.add(battleId);
-            else if (online.test(shard))
-                remote.computeIfAbsent(shard, _ -> new ArrayList<>()).add(battleId);
             else
-                gone.add(battleId);
+                remote.add(battleId);
         }
-        return new Routes(local, remote, gone);
+        return new Routes(local, remote);
     }
 }

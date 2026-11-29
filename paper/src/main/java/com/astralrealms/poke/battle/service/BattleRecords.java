@@ -192,6 +192,12 @@ public class BattleRecords {
             redis.call('PEXPIRE', KEYS[1], ARGV[2])
             return redis.call('HGET', KEYS[1], 'ended')""";
 
+    // A raid's last turn, and the record's TTL in the same step. ARGV: the turn (base64), the record's TTL (ms)
+    static final String RECORD_RAID_TURN = """
+            redis.call('HSET', KEYS[1], 'turn', ARGV[1])
+            redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            return 1""";
+
     private final CacheService cache;
     private final PacketDeserializer deserializer = new PacketDeserializer(new PokeBattlePacketRegistry());
     private final PacketSerializer serializer = new PacketSerializer(new PokeBattlePacketRegistry());
@@ -326,11 +332,13 @@ public class BattleRecords {
     }
 
     /**
-     * Keeps a raid's last turn in its durable record: what a raid stored as aborted reports (damage, lives).
+     * Keeps a raid's last turn in its durable record, and keeps the record {@code ttl} from now in the same step: a turn
+     * may come before the record is opened ({@link #openRaid}, which may fail), and never leaves a key without a TTL.
      */
-    public CompletableFuture<Void> recordRaidTurn(UUID raidId, RaidTurnPacket turn) {
+    public CompletableFuture<Void> recordRaidTurn(UUID raidId, RaidTurnPacket turn, Duration ttl) {
         return this.cache.runAsync(commands -> commands
-                .hset(PokeBattleKeys.raidResult(raidId), "turn", this.encode(turn))
+                .<Long>eval(RECORD_RAID_TURN, ScriptOutputType.INTEGER, new String[]{PokeBattleKeys.raidResult(raidId)},
+                        this.encode(turn), Long.toString(ttl.toMillis()))
                 .toCompletableFuture()
                 .thenApply(_ -> null));
     }
