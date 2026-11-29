@@ -91,7 +91,7 @@ log-mega: "%pokemon% <light_purple>méga-évolue grâce à <white>%item%</white>
 
 # Choice dialog
 dialog-title: "<gold>Combat <gray>· tour %turn%"
-dialog-field: "<white>%foe%</white> <gray>N.%foelevel% · <white>%foepercent%</white>/100 PV %foestatus%<newline><white>%ally%</white> <gray>N.%allylevel% · <white>%allyhp%</white>/%allymax% PV %allystatus%"
+dialog-field: "<white>%foe%</white> <gray>N.%foelevel% · <white>%foepercent%</white>/100 PV %foestatus%%foeboss%<newline><white>%ally%</white> <gray>N.%allylevel% · <white>%allyhp%</white>/%allymax% PV %allystatus%"
 dialog-forced-switch: "<yellow>%ally% est K.O. : choisis qui envoyer."
 dialog-status: "<yellow>(%status%)"
 move-button: "<white>%move%</white> <gray>%pp%/%maxpp%"
@@ -195,3 +195,8 @@ hud-member-active: "<#7FD7D0>actif"
 # in percent (the simulator only tells its HP as a percentage).
 hit-damage-ally: "<bold><#FF5555>-%amount%"
 hit-damage-foe: "<bold><#FF5555>-%amount% %"
+# A boss's HP bars (BattleRequest.withBoss), after the opponent's name on the HUD card, the screen overlay and the
+# choice dialog. %left%: bars left (the active one included), %bars%: total, %bar%: the bar being fought (1 first).
+boss-bars: " <dark_red>Barre <white>%bar%</white>/%bars%"
+# A boss lost a bar that was not its last: its HP is refilled (no faint, no experience).
+log-boss-bar-broken: "%pokemon% <gold>perd une barre de PV !</gold> <gray>(%left%/%bars% restantes)"

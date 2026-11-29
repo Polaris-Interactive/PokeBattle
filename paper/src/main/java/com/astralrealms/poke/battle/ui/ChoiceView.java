@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import com.astralrealms.poke.battle.model.Battle;
+import com.astralrealms.poke.battle.model.BattleTracker;
 import com.astralrealms.poke.battle.model.Names;
 import com.astralrealms.poke.battle.protocol.ChoiceRequest;
 import com.astralrealms.poke.battle.protocol.Condition;
@@ -115,8 +116,17 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
      */
     /**
      * @param species its species id ("" when nobody is there), for the creature standing on the stage
+     * @param boss    its HP bars when it is a boss (the HUD shows "bar x/N"), null for an ordinary creature
      */
-    public record Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species) {
+    public record Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species,
+                           BattleTracker.@Nullable BossBars boss) {
+
+        /**
+         * An ordinary creature (no boss bars).
+         */
+        public Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species) {
+            this(name, level, hp, maxHp, status, statusId, species, null);
+        }
     }
 
     /**
@@ -187,7 +197,8 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
             String foeLabel = battle.tracker().active(Battle.FOE_SIDE, slot);
             Battle.Foe opponent = foeLabel == null ? null : battle.foe(foeLabel).orElse(null);
             foes.add(opponent == null ? NOBODY : creature(Names.foe(opponent), opponent.species(),
-                    opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false));
+                    opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false,
+                    slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null));
         }
 
         List<SlotView> slots = new ArrayList<>();
@@ -363,10 +374,18 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
      * @param exact the player's own creature (exact HP); the opponent's is only known as a percentage
      */
     static Creature creature(String name, String species, int level, @Nullable Condition condition, boolean exact) {
+        return creature(name, species, level, condition, exact, null);
+    }
+
+    /**
+     * @param boss its HP bars when it is a boss, null otherwise
+     */
+    static Creature creature(String name, String species, int level, @Nullable Condition condition, boolean exact,
+                             BattleTracker.@Nullable BossBars boss) {
         if (condition == null)
-            return new Creature(name, level, 0, 0, "", "", species);
+            return new Creature(name, level, 0, 0, "", "", species, boss);
         return new Creature(name, level, exact ? condition.hp() : condition.percent(),
-                exact ? condition.maxHp() : 100, status(condition), statusId(condition), species);
+                exact ? condition.maxHp() : 100, status(condition), statusId(condition), species, boss);
     }
 
     private static String typeId(String type) {

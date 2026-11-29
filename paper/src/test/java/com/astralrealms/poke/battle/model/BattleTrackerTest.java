@@ -112,4 +112,31 @@ class BattleTrackerTest {
         // It is still the same creature on the field
         assertThat(tracker.active("p1")).isEqualTo("1");
     }
+
+    @Test
+    void tracksABossBarsFromTheStartAndEachBreak() {
+        BattleTracker tracker = feed(
+                "|polaris-boss|p2|2|3|start",
+                "|switch|p1a: 1|Emberling, L10, M|31/31",
+                "|switch|p2a: 1|Pebblit, L7|100/100");
+        assertThat(tracker.boss("p2")).isEqualTo(new BattleTracker.BossBars(2, 3));
+        assertThat(tracker.boss("p2").current()).isEqualTo(2);
+        assertThat(tracker.boss("p1")).isNull();
+
+        ProtocolLine broken = ProtocolLine.parse("|polaris-boss|p2a: 1|1|3|broken");
+        assertThat(BattleTracker.barBroken(broken)).isTrue();
+        assertThat(BattleTracker.barBroken(ProtocolLine.parse("|polaris-boss|p2|2|3|start"))).isFalse();
+        tracker.accept(broken);
+        tracker.accept(ProtocolLine.parse("|-heal|p2a: 1|100/100|[from] polaris-boss|[silent]"));
+        assertThat(tracker.boss("p2")).isEqualTo(new BattleTracker.BossBars(1, 3));
+        assertThat(tracker.condition("p2", "1").percent()).isEqualTo(100);
+        // An intermediate bar is no defeat: no experience for it
+        assertThat(tracker.defeats()).isEmpty();
+    }
+
+    @Test
+    void ignoresAMalformedBossLine() {
+        assertThat(feed("|polaris-boss|p2|4|3|start").boss("p2")).isNull();
+        assertThat(feed("|polaris-boss|p2|x|3|start").boss("p2")).isNull();
+    }
 }

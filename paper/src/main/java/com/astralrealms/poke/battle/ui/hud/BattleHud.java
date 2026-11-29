@@ -750,7 +750,8 @@ final class BattleHud {
         this.set(id, List.of(name.component(new PlaceholderContainer()
                         .registerDirect("name", creature.name())
                         .registerDirect("level", creature.level())
-                        .registerDirect("status", this.status(creature.status()))),
+                        .registerDirect("status", this.status(creature.status())))
+                        .append(FieldView.bossBars(creature)),
                 hp.component(new PlaceholderContainer()
                         .registerDirect("hp", creature.hp())
                         .registerDirect("max", creature.maxHp())
@@ -783,7 +784,8 @@ final class BattleHud {
         this.set(id, List.of(name.component(new PlaceholderContainer()
                 .registerDirect("name", creature.name())
                 .registerDirect("level", creature.level())
-                .registerDirect("status", this.cardStatus(creature)))));
+                .registerDirect("status", this.cardStatus(creature)))
+                .append(FieldView.bossBars(creature))));
         this.set(id + "-hp", List.of(hp.component(new PlaceholderContainer()
                 .registerDirect("hp", creature.hp())
                 .registerDirect("max", creature.maxHp())

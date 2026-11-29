@@ -6,8 +6,13 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.astralrealms.core.placeholder.container.PlaceholderContainer;
+import com.astralrealms.poke.battle.configuration.PokeBattleMessages;
 import com.astralrealms.poke.battle.model.Battle;
+import com.astralrealms.poke.battle.model.BattleTracker;
 import com.astralrealms.poke.battle.model.Names;
+
+import net.kyori.adventure.text.Component;
 
 /**
  * The field as the player sees it: their creatures (exact HP) and the opponent's (HP as a percentage), by slot: one
@@ -54,7 +59,8 @@ public record FieldView(UUID battleId, int turn, List<ChoiceView.Creature> allie
             Battle.Foe opponent = foeLabel == null ? null : battle.foe(foeLabel).orElse(null);
             if (opponent != null)
                 foe = ChoiceView.creature(Names.foe(opponent), opponent.species(),
-                        opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false);
+                        opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false,
+                        slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null);
             foes.add(foe);
         }
         return new FieldView(battle.id(), battle.tracker().turn(), allies, foes);
@@ -100,6 +106,20 @@ public record FieldView(UUID battleId, int turn, List<ChoiceView.Creature> allie
      */
     public boolean doubles() {
         return Math.max(this.allies.size(), this.foes.size()) > 1;
+    }
+
+    /**
+     * A boss's HP bars as the UI shows them after its name ({@code boss-bars}: "bar x/N"), empty for an ordinary
+     * creature.
+     */
+    public static Component bossBars(ChoiceView.Creature creature) {
+        BattleTracker.BossBars bars = creature.boss();
+        if (bars == null)
+            return Component.empty();
+        return PokeBattleMessages.BOSS_BARS.component(new PlaceholderContainer()
+                .registerDirect("left", bars.left())
+                .registerDirect("bars", bars.total())
+                .registerDirect("bar", bars.current()));
     }
 
     /**

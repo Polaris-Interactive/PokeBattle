@@ -36,6 +36,8 @@ public class BattleTracker {
     private final Map<String, String> formes = new HashMap<>();
     /** Creatures ({@code side:label}) that Mega Evolved. */
     private final Set<String> megas = new LinkedHashSet<>();
+    /** By side ({@code p2}...), its boss's bars as the last {@code |polaris-boss|} line told them. */
+    private final Map<String, BossBars> bosses = new HashMap<>();
     private @Nullable Capture capture;
     private int turn;
     /** Creatures each side has on the field at once: 1 in singles, 2 in doubles. */
@@ -62,6 +64,19 @@ public class BattleTracker {
     }
 
     /**
+     * A boss's HP bars: {@code left} of {@code total}, the active one included.
+     */
+    public record BossBars(int left, int total) {
+
+        /**
+         * The bar being fought, 1 for the first.
+         */
+        public int current() {
+            return Math.max(1, this.total - this.left + 1);
+        }
+    }
+
+    /**
      * @param side the viewing side, {@code p1}...
      */
     public BattleTracker(String side) {
@@ -79,6 +94,7 @@ public class BattleTracker {
             case "turn" -> this.turn = parseInt(line.arg(0));
             case "gametype" -> this.slots = Math.max(this.slots, slots(line.arg(0)));
             case "polaris-ball" -> this.onBall(line);
+            case "polaris-boss" -> this.onBoss(line);
             case "detailschange" -> this.onDetailsChange(PokemonRef.parse(line.arg(0)), line.arg(1));
             case "-mega" -> {
                 PokemonRef ref = PokemonRef.parse(line.arg(0));
@@ -197,6 +213,35 @@ public class BattleTracker {
         if (target != null && !target.side().equals(this.side) && line.arg(3).equals("caught"))
             this.capture = new Capture(target.label(), line.arg(1),
                     this.participants.getOrDefault(target.label(), Set.of()));
+    }
+
+    /**
+     * {@code |polaris-boss|<side or creature>|<bars left>|<bars>|start|broken}: a boss's bars at the start, then each
+     * time one falls (its HP was refilled).
+     */
+    private void onBoss(ProtocolLine line) {
+        String who = line.arg(0);
+        if (who.length() < 2)
+            return;
+        int left = parseInt(line.arg(1));
+        int total = parseInt(line.arg(2));
+        if (total < 1 || left < 1 || left > total)
+            return;
+        this.bosses.put(who.substring(0, 2), new BossBars(left, total));
+    }
+
+    /**
+     * A side's boss bars, null when its creature is no boss.
+     */
+    public @Nullable BossBars boss(String side) {
+        return this.bosses.get(side);
+    }
+
+    /**
+     * Whether a {@code |polaris-boss|} line tells of a bar that fell (not the start).
+     */
+    public static boolean barBroken(ProtocolLine line) {
+        return line.type().equals("polaris-boss") && line.arg(3).equals("broken");
     }
 
     /**
