@@ -22,6 +22,7 @@ import lombok.experimental.UtilityClass;
  *     <li>{@link #playerBattle}: the battle a player is in, the per-player lock.</li>
  *     <li>{@link #raidHost}: a raid's host lease. A raid's own record is a {@link #battle} hash under the raid id (its
  *     start and its log); each player's mirror battle is a {@link #battle} hash with a {@code raid} field.</li>
+ *     <li>{@link #raidResult}: a raid's durable record and result, kept a week after its end.</li>
  * </ul>
  */
 @UtilityClass
@@ -51,6 +52,17 @@ public class PokeBattleKeys {
      */
     public static String raidHost(UUID raidId) {
         return PREFIX + "raid:" + raidId + ":host";
+    }
+
+    /**
+     * A raid's durable record (hash), kept {@code raid.result-ttl} (7 days by default): {@code host, startedAt,
+     * players} ({@code playerId:battleId,...} in order), {@code lives} and {@code turn} (its last
+     * {@code RaidTurnPacket}, base64) written by the host; {@code ended} (the {@code RaidEndedPacket}, base64) set once
+     * ({@code HSETNX}) by whoever ends the raid first: its worker, its host giving up on it, or a server that found it
+     * dead. That first end is the raid's result for good, readable from any server ({@code RaidService.result}).
+     */
+    public static String raidResult(UUID raidId) {
+        return PREFIX + "raid:" + raidId + ":result";
     }
 
     public static String playerBattle(UUID playerId) {

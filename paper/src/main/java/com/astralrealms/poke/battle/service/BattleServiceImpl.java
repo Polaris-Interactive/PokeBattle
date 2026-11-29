@@ -58,6 +58,7 @@ import com.astralrealms.poke.battle.network.packet.BattleBagItem;
 import com.astralrealms.poke.battle.network.packet.BattleBoss;
 import com.astralrealms.poke.battle.network.packet.BattleBossState;
 import com.astralrealms.poke.battle.network.packet.BattleChoiceErrorPacket;
+import com.astralrealms.poke.battle.network.packet.BattleEndPacket;
 import com.astralrealms.poke.battle.network.packet.BattleEndedPacket;
 import com.astralrealms.poke.battle.network.packet.BattleMemberState;
 import com.astralrealms.poke.battle.network.packet.BattleRequestPacket;
@@ -674,6 +675,12 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             case BattleEndedPacket ended -> {
                 battleId = ended.battleId();
                 seq = ended.seq();
+            }
+            case BattleEndPacket end -> {
+                // Another server (a raid's host) stops a battle shown here: only ever with no winner
+                if (abortFromShard(end))
+                    this.abort(end.battleId(), end.reason());
+                return;
             }
             default -> {
                 return;
@@ -1340,6 +1347,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             case "switch" -> request.canSwitchTo(index);
             default -> false;
         };
+    }
+
+    /**
+     * Whether a {@link BattleEndPacket} another server sent on this one's shard exchange is obeyed: only an abort (no
+     * winner, no rewards), never a win or a forfeit.
+     */
+    public static boolean abortFromShard(BattleEndPacket end) {
+        return "aborted".equals(end.result()) && end.battleId() != null;
     }
 
     // ---- End ----

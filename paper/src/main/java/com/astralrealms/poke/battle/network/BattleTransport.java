@@ -70,6 +70,16 @@ public class BattleTransport {
         return this.messaging.send(PokeBattleExchanges.worker(workerId), new RaidEndPacket(raidId, reason));
     }
 
+    /**
+     * Asks another server to stop a battle it shows, with no winner: a raid's host stopping a player's battle on
+     * another shard when the raid's worker does not answer. Goes to that server's shard exchange (the one the worker
+     * talks to it on), as the same {@link BattleEndPacket} a worker gets; a shard only acts on {@code aborted}. The
+     * exchange exists only while that server runs: never publish to a server that is down (the channel would close).
+     */
+    public CompletableFuture<Void> abortOnShard(String shardId, UUID battleId, String reason) {
+        return this.messaging.send(PokeBattleExchanges.shard(shardId), new BattleEndPacket(battleId, "aborted", reason));
+    }
+
     private CompletableFuture<@Nullable BattleStartReplyPacket> ask(Packet packet, Duration timeout, int attempts) {
         return this.messaging.sendWithReply(PokeBattleExchanges.START, packet, timeout)
                 .<BattleStartReplyPacket>thenApply(reply -> {

@@ -2,6 +2,7 @@ package com.astralrealms.poke.battle.raid;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,12 +12,15 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.bukkit.Bukkit;
 import org.jetbrains.annotations.Nullable;
 
 import com.astralrealms.core.packet.Packet;
+import com.astralrealms.core.paper.AstralPaperAPI;
 import com.astralrealms.poke.battle.PokeBattle;
 import com.astralrealms.poke.battle.PokeBattleAnalytics;
 import com.astralrealms.poke.battle.api.event.RaidEndedEvent;
@@ -35,9 +39,9 @@ import com.astralrealms.poke.battle.api.raid.RaidRules;
 import com.astralrealms.poke.battle.api.raid.RaidService;
 import com.astralrealms.poke.battle.api.raid.RaidShield;
 import com.astralrealms.poke.battle.api.raid.RaidStartException;
+import com.astralrealms.poke.battle.api.raid.RaidStatus;
 import com.astralrealms.poke.battle.network.BattleTransport;
 import com.astralrealms.poke.battle.network.packet.RaidEndedPacket;
-import com.astralrealms.poke.battle.network.packet.RaidPlayerTurn;
 import com.astralrealms.poke.battle.network.packet.RaidShieldSpec;
 import com.astralrealms.poke.battle.network.packet.RaidTurnPacket;
 import com.astralrealms.poke.battle.service.BattleRecords;
@@ -57,8 +61,14 @@ import com.astralrealms.poke.core.utils.UuidV7;
  * exchange), the host lease that keeps the worker running it, and the result.
  * <p>
  * <b>Recovery:</b> a dead worker's raid is replayed on another one when a player's server recovers their battle
- * (resumes where it was). A host that stops aborts its raids ({@link #shutdown}); one that crashes loses its lease and
- * the worker aborts them; a host that missed an end reads it back with {@link #result}.
+ * (resumes where it was); if none does within {@code raid.dead-worker-grace}, the host aborts it. A host that stops
+ * aborts its raids ({@link #shutdown}); one that crashes loses its lease and the worker aborts them.
+ * <p>
+ * <b>Results</b> ({@link #result}, {@link #status}, on any server): every end is stored once in the raid's durable
+ * record ({@code pokebattle:raid:<id>:result}, {@code raid.result-ttl}, 7 days), the first one stored winning: the
+ * worker's, or the abort this host stores when it stops or gives up on its worker, or the abort any server stores when
+ * it finds the raid dead ({@link RaidRecords#verdict}). The host always ends a raid with the end that is stored, so its
+ * {@code RaidEndedEvent} and every later {@link #result} agree.
  */
 public class RaidServiceImpl implements RaidService {
 
@@ -68,14 +78,31 @@ public class RaidServiceImpl implements RaidService {
     private final BattleRecords records;
     private final String shardId;
     private final Map<UUID, Hosted> hosted = new ConcurrentHashMap<>();
+    /** Whether a server is up: only those get an abort on their shard exchange (a missing exchange closes a channel). */
+    private final Predicate<String> shardOnline;
 
     public RaidServiceImpl(PokeBattle plugin, BattleServiceImpl battles, BattleTransport transport,
                            BattleRecords records, String shardId) {
+        this(plugin, battles, transport, records, shardId, RaidServiceImpl::serverUp);
+    }
+
+    RaidServiceImpl(PokeBattle plugin, BattleServiceImpl battles, BattleTransport transport, BattleRecords records,
+                    String shardId, Predicate<String> shardOnline) {
         this.plugin = plugin;
         this.battles = battles;
         this.transport = transport;
         this.records = records;
         this.shardId = shardId;
+        this.shardOnline = shardOnline;
+    }
+
+    /** A server AstralCore's registry knows as up. */
+    private static boolean serverUp(String shardId) {
+        try {
+            return AstralPaperAPI.servers().findCachedByName(shardId).isPresent();
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     // ---- Start ----
@@ -111,6 +138,14 @@ public class RaidServiceImpl implements RaidService {
                     }
                     raid.workerId = started.workerId();
                     this.lease(raid);
+                    // The durable record any server reads the result from, with what a stored abort needs
+                    this.records.openRaid(raidId, this.shardId, RaidRecords.players(raid.playerBattles()), rules.lives(),
+                                    this.resultTtl())
+                            .exceptionally(throwable -> {
+                                this.plugin.getSLF4JLogger().warn("Raid {}: its record could not be opened ({})",
+                                        raidId, throwable.getMessage());
+                                return null;
+                            });
                     this.plugin.getSLF4JLogger().info("Raid {} started on worker {} with {} player(s)", raidId,
                             started.workerId(), entrants.size());
                     Bukkit.getPluginManager().callEvent(new RaidStartEvent(raidId, raid.players(), request.tag()));
@@ -145,7 +180,67 @@ public class RaidServiceImpl implements RaidService {
 
     @Override
     public CompletableFuture<Optional<RaidResult>> result(UUID raidId) {
-        return this.records.raidEnded(raidId).thenApply(ended -> ended.map(packet -> result(packet, null)));
+        return this.resolve(raidId).thenApply(resolved -> Optional.ofNullable(resolved.end())
+                .map(packet -> result(packet, null)));
+    }
+
+    @Override
+    public CompletableFuture<RaidStatus> status(UUID raidId) {
+        return this.resolve(raidId).thenApply(Resolved::status);
+    }
+
+    /**
+     * @param end the raid's stored end, null unless {@link RaidStatus#ENDED}
+     */
+    record Resolved(RaidStatus status, @Nullable RaidEndedPacket end) {
+    }
+
+    /**
+     * Where a raid stands from its records ({@link RaidRecords#verdict}). A raid found dead is stored as aborted (its
+     * players and last turn from its record) unless an end was stored meanwhile: either way, the stored end comes
+     * back. An end only the worker's own record still has is copied into the durable one.
+     */
+    CompletableFuture<Resolved> resolve(UUID raidId) {
+        Duration ttl = this.resultTtl();
+        return this.records.raidLookup(raidId).thenCompose(lookup -> {
+            if (RaidRecords.verdict(lookup) == RaidRecords.Verdict.DEAD)
+                this.plugin.getSLF4JLogger().warn("Raid {} is dead (worker {}, host lease {}): stored as aborted",
+                        raidId, lookup.worker(), lookup.leased() ? "held" : "gone");
+            return resolve(raidId, lookup, this.records, end -> this.records.storeRaidEnd(end, ttl));
+        });
+    }
+
+    /**
+     * {@link #resolve(UUID)} from a lookup already read.
+     *
+     * @param codec reads the stored packets
+     * @param store stores an end unless one is already stored, and gives back the stored one
+     */
+    static CompletableFuture<Resolved> resolve(UUID raidId, BattleRecords.RaidLookup lookup, BattleRecords codec,
+                                               Function<RaidEndedPacket, CompletableFuture<RaidEndedPacket>> store) {
+        return switch (RaidRecords.verdict(lookup)) {
+            case ENDED -> {
+                String encoded = RaidRecords.storedEnd(lookup);
+                RaidEndedPacket end = encoded == null ? null : codec.decodeRaidEnd(encoded);
+                if (end == null)
+                    yield CompletableFuture.completedFuture(new Resolved(RaidStatus.UNKNOWN, null));
+                if (!lookup.ended().isEmpty())
+                    yield CompletableFuture.completedFuture(new Resolved(RaidStatus.ENDED, end));
+                yield store.apply(end).thenApply(stored -> new Resolved(RaidStatus.ENDED, stored));
+            }
+            case DEAD -> {
+                RaidTurnPacket last = lookup.turn().isEmpty() ? null : codec.decodeRaidTurn(lookup.turn());
+                yield store.apply(RaidRecords.aborted(raidId, RaidRecords.DEAD_REASON,
+                                RaidRecords.players(lookup.players()), lookup.lives(), last))
+                        .thenApply(stored -> new Resolved(RaidStatus.ENDED, stored));
+            }
+            case RUNNING -> CompletableFuture.completedFuture(new Resolved(RaidStatus.RUNNING, null));
+            case UNKNOWN -> CompletableFuture.completedFuture(new Resolved(RaidStatus.UNKNOWN, null));
+        };
+    }
+
+    private Duration resultTtl() {
+        return this.plugin.configuration().raidOrDefault().resultTtl();
     }
 
     @Override
@@ -175,7 +270,7 @@ public class RaidServiceImpl implements RaidService {
             case RaidEndedPacket ended -> {
                 Hosted raid = this.hosted.get(ended.raidId());
                 if (raid != null)
-                    this.end(raid, result(ended, raid.tag()));
+                    this.endAsStored(raid, ended);
             }
             default -> {
             }
@@ -199,6 +294,20 @@ public class RaidServiceImpl implements RaidService {
             case RaidEndedPacket.DEFEAT_TURNS -> RaidOutcome.DEFEAT_TURNS;
             default -> RaidOutcome.ABORTED;
         };
+    }
+
+    /**
+     * Ends the raid here with the end stored for it: {@code end} unless another was stored first (its worker stores
+     * its own too). Redis unreachable: with {@code end}.
+     */
+    private CompletableFuture<Void> endAsStored(Hosted raid, RaidEndedPacket end) {
+        return this.records.storeRaidEnd(end, this.resultTtl())
+                .exceptionally(throwable -> {
+                    this.plugin.getSLF4JLogger().warn("Raid {}: its end could not be stored ({})", raid.raidId,
+                            throwable.getMessage());
+                    return end;
+                })
+                .thenAccept(stored -> this.end(raid, result(stored, raid.tag())));
     }
 
     private void end(Hosted raid, RaidResult result) {
@@ -226,12 +335,13 @@ public class RaidServiceImpl implements RaidService {
     /**
      * Asks the worker running the raid to stop it (the one in Redis: it may have moved). An end that never comes is
      * taken as aborted after twice {@code battle.end-timeout}, and that is <b>final</b>: the worker is asked again,
-     * every player's own battle on this server is stopped (each released as aborted if the worker never answers for
-     * it), the raid ends here as {@link RaidOutcome#ABORTED} and a later end from the worker is dropped. The lease goes
-     * with it, so a worker that missed both stops aborts the raid on its own.
+     * every player's own battle is stopped on whichever server shows it ({@link #stopBattles}; each released as
+     * aborted if the worker never answers for it), the abort is stored as the raid's result (unless an end was stored
+     * first: the raid then ends here with that one) and a later end from the worker is dropped. The lease goes with it,
+     * so a worker that missed both stops aborts the raid on its own.
      */
     void abort(Hosted raid, String reason) {
-        if (raid.ended.get())
+        if (raid.ended.get() || !raid.aborting.compareAndSet(false, true))
             return;
         this.askStop(raid, reason);
         long wait = this.plugin.configuration().battle().endTimeout().toMillis() * 2;
@@ -241,11 +351,42 @@ public class RaidServiceImpl implements RaidService {
             this.plugin.getSLF4JLogger().warn("Raid {}: its worker did not confirm the stop, taken as aborted",
                     raid.raidId);
             this.askStop(raid, reason);
-            // No player keeps fighting a raid settled as aborted
-            for (UUID battleId : raid.battles.values())
-                this.battles.abort(battleId, reason);
-            this.end(raid, raid.aborted(reason));
+            // No player keeps fighting a raid settled as aborted, on any server
+            this.stopBattles(raid, reason);
+            this.endAsStored(raid, raid.aborted(reason));
         }, wait, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Stops every player's own battle of the raid with no winner, where it runs: on this server directly, on another
+     * one through its shard exchange ({@link BattleTransport#abortOnShard}), routed by each battle's record
+     * ({@link RaidRecords#route}). A battle whose server is down is left: nothing shows it. Redis unreachable: the
+     * battles here only.
+     */
+    CompletableFuture<Void> stopBattles(Hosted raid, String reason) {
+        List<UUID> battleIds = List.copyOf(raid.battles.values());
+        return this.records.states(battleIds)
+                .exceptionally(throwable -> {
+                    this.plugin.getSLF4JLogger().warn("Raid {}: its battles' servers are unknown ({}), stopping the "
+                            + "ones here", raid.raidId, throwable.getMessage());
+                    return Map.of();
+                })
+                .thenAccept(states -> {
+                    RaidRecords.Routes routes = RaidRecords.route(battleIds, states, this.shardId, this.shardOnline);
+                    for (UUID battleId : routes.local())
+                        this.battles.abort(battleId, reason);
+                    routes.remote().forEach((shard, ids) -> {
+                        for (UUID battleId : ids)
+                            this.transport.abortOnShard(shard, battleId, reason).exceptionally(throwable -> {
+                                this.plugin.getSLF4JLogger().warn("Raid {}: could not stop battle {} on {}",
+                                        raid.raidId, battleId, shard, throwable);
+                                return null;
+                            });
+                    });
+                    if (!routes.gone().isEmpty())
+                        this.plugin.getSLF4JLogger().info("Raid {}: {} battle(s) on servers that are down left as they "
+                                + "are", raid.raidId, routes.gone().size());
+                });
     }
 
     private void askStop(Hosted raid, String reason) {
@@ -259,12 +400,65 @@ public class RaidServiceImpl implements RaidService {
     }
 
     /**
-     * Sets every hosted raid's lease again (every {@code recovery.check-interval}).
+     * Sets every hosted raid's lease again (every {@code recovery.check-interval}), and checks their workers: a raid
+     * whose worker died and that no player's server recovered within {@code raid.dead-worker-grace} is aborted; one
+     * whose worker ended it while this host missed the end is ended here from its record.
      */
     public void refreshLeases() {
-        for (Hosted raid : this.hosted.values())
-            if (raid.workerId != null)
-                this.lease(raid);
+        List<Hosted> running = new ArrayList<>();
+        for (Hosted raid : this.hosted.values()) {
+            if (raid.workerId == null)
+                continue;
+            this.lease(raid);
+            running.add(raid);
+        }
+        if (running.isEmpty())
+            return;
+        this.records.states(running.stream().map(raid -> raid.raidId).toList())
+                .thenAccept(states -> {
+                    long now = System.currentTimeMillis();
+                    for (Hosted raid : running) {
+                        BattleRecords.State state = states.get(raid.raidId);
+                        if (state != null)
+                            this.check(raid, state.status(), now);
+                    }
+                })
+                .exceptionally(throwable -> {
+                    this.plugin.debug("Raid record check failed ({})", throwable.getMessage());
+                    return null;
+                });
+    }
+
+    private void check(Hosted raid, BattleRecords.Status status, long now) {
+        if (raid.ended.get())
+            return;
+        switch (status) {
+            case ALIVE -> raid.deadSince = 0;
+            case ENDED -> this.records.raidLookup(raid.raidId)
+                    .thenAccept(lookup -> {
+                        String encoded = RaidRecords.storedEnd(lookup);
+                        RaidEndedPacket end = encoded == null ? null : this.records.decodeRaidEnd(encoded);
+                        if (end != null)
+                            this.endAsStored(raid, end);
+                    })
+                    .exceptionally(_ -> null);
+            case DEAD, MISSING -> {
+                if (raid.deadSince == 0) {
+                    raid.deadSince = now;
+                    return;
+                }
+                if (deadTooLong(raid.deadSince, now, this.plugin.configuration().raidOrDefault().deadWorkerGrace())) {
+                    this.plugin.getSLF4JLogger().warn("Raid {}: its worker is gone ({}) and nobody recovered it, "
+                            + "aborting", raid.raidId, status);
+                    this.abort(raid, "worker lost");
+                }
+            }
+        }
+    }
+
+    /** Whether a raid whose worker is gone since {@code since} waited its grace. */
+    static boolean deadTooLong(long since, long now, Duration grace) {
+        return since > 0 && now - since >= grace.toMillis();
     }
 
     private void lease(Hosted raid) {
@@ -283,9 +477,20 @@ public class RaidServiceImpl implements RaidService {
         for (Hosted raid : List.copyOf(this.hosted.values())) {
             if (raid.workerId != null)
                 this.transport.endRaid(raid.workerId, raid.raidId, "host stopping").exceptionally(_ -> null);
-            this.end(raid, raid.aborted("host stopping"));
+            // Stored as the raid's result (unless an end was stored first), a short wait at most: the server stops
+            try {
+                this.endAsStored(raid, raid.aborted("host stopping")).get(SHUTDOWN_STORE_WAIT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                this.plugin.getSLF4JLogger().warn("Raid {}: its abort was not stored in time", raid.raidId);
+            }
+            // Not stored in time: ended here anyway (the worker stores its own abort, a dead raid is found dead later)
+            this.end(raid, result(raid.aborted("host stopping"), raid.tag()));
         }
     }
+
+    private static final long SHUTDOWN_STORE_WAIT_MS = 2_000;
 
     // ---- A hosted raid ----
 
@@ -297,6 +502,10 @@ public class RaidServiceImpl implements RaidService {
         private final Map<UUID, UUID> battles = new ConcurrentHashMap<>();
         private final CompletableFuture<RaidResult> result = new CompletableFuture<>();
         private final AtomicBoolean ended = new AtomicBoolean();
+        /** An abort is under way (its fallback is scheduled once). */
+        private final AtomicBoolean aborting = new AtomicBoolean();
+        /** When its worker was first seen gone, 0 while it beats. */
+        private volatile long deadSince;
         /** Shields already reported to analytics (a turn may come twice after a recovery). */
         private final Set<Integer> shields = ConcurrentHashMap.newKeySet();
         private volatile @Nullable String workerId;
@@ -343,6 +552,8 @@ public class RaidServiceImpl implements RaidService {
             if (this.ended.get() || (last != null && turn.turn() <= last.turn()))
                 return;
             this.lastTurn = turn;
+            // Kept in the durable record: what a raid found dead later reports
+            RaidServiceImpl.this.records.recordRaidTurn(this.raidId, turn).exceptionally(_ -> null);
             List<RaidTurnEvent.Player> players = turn.players()
                     .stream()
                     .map(player -> new RaidTurnEvent.Player(player.playerId(), player.livesLeft(), player.damage(),
@@ -357,26 +568,18 @@ public class RaidServiceImpl implements RaidService {
                         "turn", turn.turn()));
         }
 
+        /** Each player's own battle, in the request's order. */
+        private Map<UUID, UUID> playerBattles() {
+            Map<UUID, UUID> ordered = new LinkedHashMap<>();
+            for (UUID playerId : this.players())
+                ordered.put(playerId, this.battles.getOrDefault(playerId, playerId));
+            return ordered;
+        }
+
         /** The raid as it stood at its last turn, ended with no winner. */
-        private RaidResult aborted(String reason) {
-            RaidTurnPacket last = this.lastTurn;
-            int maxHp = last == null ? 0 : last.bossMaxHp();
-            List<RaidPlayerResult> players = new ArrayList<>();
-            for (UUID playerId : this.players()) {
-                RaidPlayerTurn turn = last == null ? null : last.players()
-                        .stream()
-                        .filter(player -> player.playerId().equals(playerId))
-                        .findFirst()
-                        .orElse(null);
-                int lives = this.request.rules().lives();
-                int left = turn == null ? lives : turn.livesLeft();
-                int damage = turn == null ? 0 : turn.damage();
-                players.add(new RaidPlayerResult(playerId, this.battles.getOrDefault(playerId, playerId), damage,
-                        maxHp <= 0 ? 0 : (double) damage / maxHp, lives - left, left,
-                        turn == null || !turn.state().equals("left")));
-            }
-            return new RaidResult(this.raidId, RaidOutcome.ABORTED, reason, last == null ? 0 : last.turn(),
-                    last == null ? 0 : last.bossHp(), maxHp, players, this.tag());
+        private RaidEndedPacket aborted(String reason) {
+            return RaidRecords.aborted(this.raidId, reason, this.playerBattles(), this.request.rules().lives(),
+                    this.lastTurn);
         }
     }
 }
