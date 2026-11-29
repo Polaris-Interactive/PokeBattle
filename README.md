@@ -113,14 +113,40 @@ each bag item's battle effects are read from its blueprint (as for the player's 
 with a warning) and sent as `BattleSide.bag` (engine id, count, effects). The AI uses them through the same `item`
 choice (`log-item-foe`), by its profile's item rules; the format must allow the bag (`polaristrainer`, `polarisgym`).
 
+## Bosses (several HP bars)
+
+`BattleRequest.withBoss(BossSpec)` makes the wild creature a boss (Barons now, raids later): `bars` HP bars, each worth
+its maximum HP. When the active bar falls to 0 and bars remain, the worker refills its HP and takes one bar off: no
+faint, no switch, no experience for that bar (the last one faints as usual and gives the win's experience once).
+
+- `BossSpec(bars, barsLeft, hpLeft, ivs, captureForbidden)`, built with `BossSpec.of(bars)` (fresh, own IVs, never
+  caught) and `withState(barsLeft, hpLeft)`, `resume(BossState)`, `withIvs(0-31 | KEEP_IVS)`,
+  `withCaptureForbidden`. `hpLeft` `FULL` (0) is a full bar. Build it this way only: raid shields and turn limits will be
+  new components with neutral defaults.
+- **HP lost stays lost:** start the next battle against the same boss with `spec.resume(previousState)`. One battle per
+  boss at a time is the caller's job (PokeSpawn's Baron lock).
+- `captureForbidden`: the battle's capture is off (no ball button) and the worker refuses a ball anyway.
+- **End:** `BattleEndEvent.boss()` → `Optional<BossState(bars, barsLeft, hpLeft, maxHp, knockedOut)>` (empty without a
+  boss, or for a battle that never started), `bossKnockedOutBy()` → the player when its last bar fell in this battle.
+  `BossState.fraction()` is the HP left over every bar, for a health bar outside battles. `BattleEndEvent` may fire twice
+  for one battle (recovery, see below): apply it once per `battleId`.
+- `BossBarBrokenEvent(battleId, playerId, format, barIndex, bars, barsLeft, turn, tag)` after each bar that falls but
+  the last (once per bar as the battle shows it, not again on a resync), off the main thread.
+- **UI:** `boss-bars` (`%left%`, `%bars%`, `%bar%` = the bar being fought) after the opponent's name on the HUD card, on
+  the screen overlay's HP line and in the dialog (`dialog-field` `%foeboss%`, `dialog-field-foe`); `log-boss-bar-broken`
+  in the log. The bars come from the worker's `|polaris-boss|` lines, so another shard or a recovery shows them too.
+- Protocol: `BattleSide.boss` (`BattleBoss`) and `BattleEndedPacket.boss` (`BattleBossState`), optional trailing fields
+  (contract vectors regenerated): deploy PokeBattle and the worker together.
+
 ## API
 
 - `PokeBattleAPI.get().battles()`: `start(BattleRequest)`, `battleOf`, `inBattle`, `abort`.
 - `BattleRequest` (`wild`, `trainer`, `withMega`, `withDisconnect`, `withRules`, `at`, `withSpots`, `withTag`,
-  `withLead`, `withStandIns`; `allowMega()`, `disconnectPolicy()`), `BattleRules(bag, capture, flee,
+  `withLead`, `withStandIns`, `withBoss`; `allowMega()`, `disconnectPolicy()`), `BossSpec`, `BossState`, `BattleRules(bag, capture, flee,
   experienceMultiplier, mega, disconnect)` (`withMega`, `withDisconnect`), `DisconnectPolicy` (`HOLD`, `FORFEIT`),
   `TrainerOpponent(name, team, ai, bag)` (`DEFAULT_AI`, `withAi`, `withBag`), `AiBagItem(item, count)`.
-- Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent`, `MegaEvolvePreEvent`, `MegaEvolvedEvent`.
+- Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent` (`boss()`, `bossKnockedOutBy()`),
+  `MegaEvolvePreEvent`, `MegaEvolvedEvent`, `BossBarBrokenEvent`.
 - Pokédex: once a worker has taken a battle, every creature of the opponent's side (the wild creature, or the
   trainer's whole team) is marked as seen in the player's Pokédex through PokeCore's
   `PokedexService.markSeen(player, species, form, SeenSource.BATTLE)` (first time only for its event and analytics).
@@ -132,6 +158,10 @@ Through PokeCore's `PokeAnalytics` (`PokeBattleAnalytics`, declared at enable; P
 | Event | v | Properties |
 |---|---|---|
 | `battle_mega_used` | 1 | `battle_id`, `format`, `mega_side` (`player`, `opponent`), `species`, `mega_forme`, `stone`, `turn` |
+| `battle_boss_bar_broken` | 1 | `battle_id`, `format`, `bar_index` (the bar that fell, 1 first), `bars_total`, `bars_left` (the refilled one included), `turn` |
+
+PokeBattle sends no battle-end event of its own (none existed before bosses either): the boss outcome reaches content
+through `BattleEndEvent.boss()`, and the caller (PokeSpawn Barons) tracks its own end analytics.
 
 ## Configuration (v2 keys)
 

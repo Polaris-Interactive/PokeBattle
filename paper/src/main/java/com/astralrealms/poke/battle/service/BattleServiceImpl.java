@@ -31,6 +31,7 @@ import com.astralrealms.poke.battle.PokeBattleAnalytics;
 import com.astralrealms.poke.battle.api.event.BattleEndEvent;
 import com.astralrealms.poke.battle.api.event.BattleResumeEvent;
 import com.astralrealms.poke.battle.api.event.BattleStartEvent;
+import com.astralrealms.poke.battle.api.event.BossBarBrokenEvent;
 import com.astralrealms.poke.battle.api.event.MegaEvolvePreEvent;
 import com.astralrealms.poke.battle.api.event.MegaEvolvedEvent;
 import com.astralrealms.poke.battle.api.model.AiBagItem;
@@ -38,6 +39,8 @@ import com.astralrealms.poke.battle.api.model.BattleOutcome;
 import com.astralrealms.poke.battle.api.model.BattleRequest;
 import com.astralrealms.poke.battle.api.model.BattleRules;
 import com.astralrealms.poke.battle.api.model.BattleStartResult;
+import com.astralrealms.poke.battle.api.model.BossSpec;
+import com.astralrealms.poke.battle.api.model.BossState;
 import com.astralrealms.poke.battle.api.model.DisconnectPolicy;
 import com.astralrealms.poke.battle.api.model.TrainerOpponent;
 import com.astralrealms.poke.battle.api.service.BattleService;
@@ -50,6 +53,8 @@ import com.astralrealms.poke.battle.model.Names;
 import com.astralrealms.poke.battle.model.RewardCalculator;
 import com.astralrealms.poke.battle.network.BattleTransport;
 import com.astralrealms.poke.battle.network.packet.BattleBagItem;
+import com.astralrealms.poke.battle.network.packet.BattleBoss;
+import com.astralrealms.poke.battle.network.packet.BattleBossState;
 import com.astralrealms.poke.battle.network.packet.BattleChoiceErrorPacket;
 import com.astralrealms.poke.battle.network.packet.BattleEndedPacket;
 import com.astralrealms.poke.battle.network.packet.BattleMemberState;
@@ -191,8 +196,10 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             if (wild != null) {
                 foes.add(Battle.Foe.of(Battle.label(0), wild.creature()));
                 foeSets.add(BattleSets.of(wild.creature(), Battle.label(0), registry));
-                // Stand-ins never catch: a caught creature would be written
-                options = new Battle.Options(rules.capture() && standIns == null, rules.bag(), rules.flee(), wild,
+                // Stand-ins never catch: a caught creature would be written; nor does anyone catch a boss that forbids it
+                boolean catchable = rules.capture() && standIns == null
+                                    && (request.boss() == null || !request.boss().captureForbidden());
+                options = new Battle.Options(catchable, rules.bag(), rules.flee(), wild,
                         request.captureFlags(), metAt, null, rules.experienceMultiplier(), request.tag(),
                         standIns == null ? null : true);
             } else {
@@ -222,7 +229,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             battle = new Battle(battleId, request.format(), playerId, allies, foes, options);
             List<BattleBagItem> foeBag = trainer == null ? List.of() : this.aiBag(battle, trainer);
             packet = this.startPacket(battle, player.getName(), registry, foeSets,
-                    trainer == null ? WILD_AI : trainer.ai(), rules.mega() && trainer != null, foeBag);
+                    trainer == null ? WILD_AI : trainer.ai(), rules.mega() && trainer != null, foeBag,
+                    bossOf(request.boss()));
         } catch (IllegalArgumentException e) {
             this.plugin.getSLF4JLogger().error("Battle {} for {} cannot be built", battleId, player.getName(), e);
             return CompletableFuture.completedFuture(BattleStartResult.ERROR);
@@ -350,10 +358,11 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
      * @param foeAi   the AI that plays it
      * @param foeMega whether the opponent may Mega Evolve
      * @param foeBag  the opponent's bag, empty for none
+     * @param foeBoss the opponent's first creature as a boss, null for none
      */
     private BattleStartPacket startPacket(Battle battle, String playerName, SpeciesRegistry registry,
                                           List<PackedSet> foeSets, String foeAi, boolean foeMega,
-                                          List<BattleBagItem> foeBag) {
+                                          List<BattleBagItem> foeBag, @Nullable BattleBoss foeBoss) {
         List<PackedSet> sets = new ArrayList<>();
         List<BattleMemberState> states = new ArrayList<>();
         for (Battle.Ally ally : battle.allies()) {
@@ -373,10 +382,30 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 new BattleSide(Battle.PLAYER_SIDE, playerName, battle.playerId(), PackedTeam.pack(sets), "", states,
                         battle.options().megaAllowed(), List.of()),
                 new BattleSide(Battle.FOE_SIDE, foeName, null, PackedTeam.pack(foeSets), foeAi, List.of(), foeMega,
-                        foeBag));
+                        foeBag, foeBoss));
         return new BattleStartPacket(battle.id(), this.shardId, battle.format(), "", sides,
                 this.plugin.configuration().battle().turnTimerSeconds(), battle.options().bag(),
                 battle.options().capture());
+    }
+
+    /**
+     * A request's boss as the worker gets it, null for none.
+     */
+    static @Nullable BattleBoss bossOf(@Nullable BossSpec spec) {
+        if (spec == null)
+            return null;
+        return new BattleBoss(spec.bars(), spec.barsLeft(), spec.hpLeft(),
+                spec.ivs() == BossSpec.KEEP_IVS ? BattleBoss.KEEP_IVS : spec.ivs(), spec.captureForbidden());
+    }
+
+    /**
+     * How the boss left the battle, from the worker's end; null when the battle had none or never started.
+     */
+    static @Nullable BossState bossState(@Nullable BattleEndedPacket ended) {
+        BattleBossState state = ended == null ? null : ended.boss();
+        if (state == null)
+            return null;
+        return new BossState(state.bars(), state.barsLeft(), state.hpLeft(), state.maxHp(), state.knockedOut());
     }
 
     private BattleStartResult onStartReply(Battle battle, Player player, @Nullable BattleStartReplyPacket reply) {
@@ -573,6 +602,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             battle.tracker().accept(line);
             if (line.type().equals("-mega"))
                 this.megaEvolved(battle, line);
+            if (BattleTracker.barBroken(line))
+                this.bossBarBroken(battle);
             if (player == null)
                 continue;
             Component rendered = renderer.render(line);
@@ -617,6 +648,29 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 "species", species,
                 "mega_forme", forme == null ? "" : forme,
                 "stone", stone,
+                "turn", turn));
+    }
+
+    /**
+     * {@code |polaris-boss|<creature>|<bars left>|<bars>|broken} (already tracked): {@link BossBarBrokenEvent} and
+     * {@code battle_boss_bar_broken}, once per bar as the battle shows it (a resync does not fire them again). Under the
+     * battle's monitor.
+     */
+    private void bossBarBroken(Battle battle) {
+        BattleTracker.BossBars bars = battle.tracker().boss(Battle.FOE_SIDE);
+        if (bars == null)
+            return;
+        // The bar that fell is the one before the refilled one
+        int barIndex = bars.total() - bars.left();
+        int turn = battle.tracker().turn();
+        Bukkit.getPluginManager().callEvent(new BossBarBrokenEvent(battle.id(), battle.playerId(), battle.format(),
+                barIndex, bars.total(), bars.left(), turn, battle.options().tag()));
+        PokeCoreAPI.get().analytics().track(PokeBattleAnalytics.BATTLE_BOSS_BAR_BROKEN, battle.playerId(), Map.of(
+                "battle_id", battle.id(),
+                "format", battle.format(),
+                "bar_index", barIndex,
+                "bars_total", bars.total(),
+                "bars_left", bars.left(),
                 "turn", turn));
     }
 
@@ -1195,7 +1249,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                         case RETAKEN -> this.settleClaimed(battle, ended, true, attempt);
                         case SETTLED -> {
                             this.plugin.debug("Battle {} was settled by another server", battle.id());
-                            this.finish(battle, outcome(battle, ended), ended.turns(), false);
+                            this.finish(battle, outcome(battle, ended), ended.turns(), false, ended);
                         }
                         case BUSY -> {
                             // Another server is writing it; if it stopped meanwhile, its claim is taken once over
@@ -1214,7 +1268,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         BattleTracker.Capture capture = battle.tracker().capture();
         BattleOutcome outcome = outcome(battle, ended);
         if (battle.options().foughtByStandIns()) {
-            this.settleStandIns(battle, outcome, ended.turns());
+            this.settleStandIns(battle, outcome, ended);
             return;
         }
         BattleTeamState team = ended.teams()
@@ -1285,7 +1339,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                                     boolean settled = result.isPresent() || retaken;
                                     this.report(battle, outcome, creation, granted,
                                             result.orElse(retaken ? List.of() : null));
-                                    this.finish(battle, outcome, ended.turns(), settled);
+                                    this.finish(battle, outcome, ended.turns(), settled, ended);
                                 });
                     });
                 })
@@ -1303,7 +1357,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                     // Not confirmed: its claim is taken again if the battle comes back (its player rejoins in time)
                     this.plugin.getSLF4JLogger().error("Battle {}: settlement failed", battle.id(), throwable);
                     this.report(battle, outcome, null, List.of(), null);
-                    this.finish(battle, outcome, ended.turns(), false);
+                    this.finish(battle, outcome, ended.turns(), false, ended);
                     return null;
                 });
         this.settling.add(settlement);
@@ -1454,7 +1508,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
     /**
      * A battle fought by stand-ins writes nothing (no condition, no reward, no capture): only its outcome is told.
      */
-    private void settleStandIns(Battle battle, BattleOutcome outcome, int turns) {
+    private void settleStandIns(Battle battle, BattleOutcome outcome, BattleEndedPacket ended) {
         this.records.confirmSettlement(battle.id(), this.shardId)
                 .exceptionally(throwable -> {
                     this.plugin.getSLF4JLogger().warn("Battle {}: stand-in settlement not confirmed in Redis",
@@ -1463,7 +1517,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 })
                 .thenRun(() -> {
                     this.report(battle, outcome, null, List.of(), List.of());
-                    this.finish(battle, outcome, turns, true);
+                    this.finish(battle, outcome, ended.turns(), true, ended);
                 });
     }
 
@@ -1548,6 +1602,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
     }
 
     private void finish(Battle battle, BattleOutcome outcome, int turns, boolean settled) {
+        this.finish(battle, outcome, turns, settled, null);
+    }
+
+    /**
+     * @param ended the worker's end, null when there is none (the boss, if any, is then as it was)
+     */
+    private void finish(Battle battle, BattleOutcome outcome, int turns, boolean settled,
+                        @Nullable BattleEndedPacket ended) {
         this.forget(battle);
         this.closeUi(battle);
         this.records.deleteContext(battle.id()).exceptionally(_ -> null);
@@ -1556,7 +1618,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return false;
         });
         Bukkit.getPluginManager().callEvent(new BattleEndEvent(battle.id(), battle.playerId(), battle.format(), outcome,
-                turns, settled, battle.options().tag()));
+                turns, settled, battle.options().tag(), bossState(ended)));
     }
 
     /**

@@ -34,11 +34,14 @@ import com.astralrealms.poke.core.model.Pokemon;
  * @param standIns     creatures that fight in place of the player's party (a Battle Tower's rentals, or copies of the
  *                     player's own creatures at the tower's level), in order, the first leading; null for the party.
  *                     Nothing such a battle does is written: no condition, no reward, never a capture
+ * @param boss         makes the wild creature a boss with several HP bars ({@link #withBoss}); null for none. Only
+ *                     for a wild creature
  */
 public record BattleRequest(String format, Player player, @Nullable SignedRoll wild,
                             @Nullable TrainerOpponent trainer, Set<String> captureFlags, BattleRules rules,
                             @Nullable String tag, @Nullable Location stage, @Nullable String place,
-                            @Nullable StageSpots spots, @Nullable UUID lead, @Nullable List<Pokemon> standIns) {
+                            @Nullable StageSpots spots, @Nullable UUID lead, @Nullable List<Pokemon> standIns,
+                            @Nullable BossSpec boss) {
 
     public static final String WILD_FORMAT = "polariswild";
     public static final String TRAINER_FORMAT = "polaristrainer";
@@ -56,6 +59,18 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
                                                    + " creatures");
             standIns = List.copyOf(standIns);
         }
+        if (boss != null && wild == null)
+            throw new IllegalArgumentException("Only a wild creature can be a boss");
+    }
+
+    /**
+     * Without a boss (the request as it was before bosses).
+     */
+    public BattleRequest(String format, Player player, @Nullable SignedRoll wild, @Nullable TrainerOpponent trainer,
+                         Set<String> captureFlags, BattleRules rules, @Nullable String tag, @Nullable Location stage,
+                         @Nullable String place, @Nullable StageSpots spots, @Nullable UUID lead,
+                         @Nullable List<Pokemon> standIns) {
+        this(format, player, wild, trainer, captureFlags, rules, tag, stage, place, spots, lead, standIns, null);
     }
 
     /**
@@ -110,7 +125,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest at(Location stage, String place) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
-                this.tag, stage.clone(), place, this.spots, this.lead, this.standIns);
+                this.tag, stage.clone(), place, this.spots, this.lead, this.standIns, this.boss);
     }
 
     /**
@@ -119,7 +134,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest withSpots(@Nullable StageSpots spots) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
-                this.tag, this.stage, this.place, spots, this.lead, this.standIns);
+                this.tag, this.stage, this.place, spots, this.lead, this.standIns, this.boss);
     }
 
     /**
@@ -127,7 +142,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest withTag(@Nullable String tag) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
-                tag, this.stage, this.place, this.spots, this.lead, this.standIns);
+                tag, this.stage, this.place, this.spots, this.lead, this.standIns, this.boss);
     }
 
     /**
@@ -135,7 +150,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest withLead(@Nullable UUID lead) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
-                this.tag, this.stage, this.place, this.spots, lead, this.standIns);
+                this.tag, this.stage, this.place, this.spots, lead, this.standIns, this.boss);
     }
 
     /**
@@ -171,7 +186,7 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest withRules(@Nullable BattleRules rules) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, rules,
-                this.tag, this.stage, this.place, this.spots, this.lead, this.standIns);
+                this.tag, this.stage, this.place, this.spots, this.lead, this.standIns, this.boss);
     }
 
     /**
@@ -179,6 +194,18 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
      */
     public BattleRequest withStandIns(@Nullable List<Pokemon> standIns) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
-                this.tag, this.stage, this.place, this.spots, this.lead, standIns);
+                this.tag, this.stage, this.place, this.spots, this.lead, standIns, this.boss);
+    }
+
+    /**
+     * The same battle against the wild creature as a boss ({@link BossSpec}): several HP bars, its IVs overridden,
+     * usually never caught. Null for an ordinary wild creature. The battle end tells how it left the battle
+     * ({@code BattleEndEvent.boss()}).
+     *
+     * @throws IllegalArgumentException for a trainer battle
+     */
+    public BattleRequest withBoss(@Nullable BossSpec boss) {
+        return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
+                this.tag, this.stage, this.place, this.spots, this.lead, this.standIns, boss);
     }
 }

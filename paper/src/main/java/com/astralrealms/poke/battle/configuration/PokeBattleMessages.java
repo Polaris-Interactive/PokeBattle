@@ -164,6 +164,8 @@ public enum PokeBattleMessages implements MessageEnum {
     HUD_MEMBER_ACTIVE,
     HIT_DAMAGE_ALLY,
     HIT_DAMAGE_FOE,
+    BOSS_BARS,
+    LOG_BOSS_BAR_BROKEN,
     ;
 
     @Setter

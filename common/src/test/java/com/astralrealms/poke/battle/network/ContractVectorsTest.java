@@ -18,6 +18,8 @@ import com.astralrealms.core.packet.io.PacketDeserializer;
 import com.astralrealms.core.packet.io.PacketSerializer;
 import com.astralrealms.poke.battle.network.packet.BattleAttachPacket;
 import com.astralrealms.poke.battle.network.packet.BattleBagItem;
+import com.astralrealms.poke.battle.network.packet.BattleBoss;
+import com.astralrealms.poke.battle.network.packet.BattleBossState;
 import com.astralrealms.poke.battle.network.packet.BattleRecoverPacket;
 import com.astralrealms.poke.battle.network.packet.BattleChoiceErrorPacket;
 import com.astralrealms.poke.battle.network.packet.BattleChoicePacket;
@@ -110,7 +112,7 @@ class ContractVectorsTest {
                     fields.get("side").asText(), fields.get("rqid").asInt(), fields.get("message").asText());
             case "BattleEndedPacket" -> new BattleEndedPacket(battleId, fields.get("seq").asLong(),
                     fields.get("result").asText(), fields.get("reason").asText(), fields.get("turns").asInt(),
-                    this.teams(fields.get("teams")));
+                    this.teams(fields.get("teams")), this.bossState(fields.path("boss")));
             default -> throw new IllegalArgumentException("Unknown packet " + name);
         };
     }
@@ -121,8 +123,22 @@ class ContractVectorsTest {
             sides.add(new BattleSide(side.get("slot").asText(), side.get("name").asText(),
                     side.get("playerId").isNull() ? null : UUID.fromString(side.get("playerId").asText()),
                     side.get("team").asText(), side.get("ai").asText(), this.members(side.get("state")),
-                    side.path("mega").asBoolean(false), this.bag(side.path("bag"))));
+                    side.path("mega").asBoolean(false), this.bag(side.path("bag")), this.boss(side.path("boss"))));
         return sides;
+    }
+
+    private BattleBoss boss(JsonNode node) {
+        if (node.isMissingNode() || node.isNull())
+            return null;
+        return new BattleBoss(node.get("bars").asInt(), node.get("barsLeft").asInt(), node.get("hpLeft").asInt(),
+                node.get("ivs").asInt(), node.get("captureForbidden").asBoolean());
+    }
+
+    private BattleBossState bossState(JsonNode node) {
+        if (node.isMissingNode() || node.isNull())
+            return null;
+        return new BattleBossState(node.get("slot").asText(), node.get("bars").asInt(), node.get("barsLeft").asInt(), node.get("hpLeft").asInt(),
+                node.get("maxHp").asInt(), node.get("knockedOut").asBoolean());
     }
 
     private List<BattleBagItem> bag(JsonNode nodes) {

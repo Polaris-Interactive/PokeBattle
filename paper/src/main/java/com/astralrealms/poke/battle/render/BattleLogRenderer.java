@@ -87,6 +87,13 @@ public class BattleLogRenderer {
             // |-mega|p1a: 1|<species>|<stone>: the stone by its display name, its id is the engine's
             case "-mega" -> PokeBattleMessages.LOG_MEGA.component(this.creature(line.arg(0))
                     .registerDirect("item", this.item(ProtocolLine.toId(line.arg(2)))));
+            // |polaris-boss|<creature>|<bars left>|<bars>|broken: the start line (a side, before the creatures come
+            // in) is only for the HUD
+            case "polaris-boss" -> line.arg(3).equals("broken")
+                    ? PokeBattleMessages.LOG_BOSS_BAR_BROKEN.component(this.creature(line.arg(0))
+                    .registerDirect("left", line.arg(1))
+                    .registerDirect("bars", line.arg(2)))
+                    : null;
             case "polaris-timer" -> line.arg(0).equals(Battle.PLAYER_SIDE)
                     ? PokeBattleMessages.LOG_TIMER.component()
                     : null;

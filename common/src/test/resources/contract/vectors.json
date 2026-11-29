@@ -19,7 +19,8 @@
         "itemConsumed" : false
       } ],
       "mega" : false,
-      "bag" : [ ]
+      "bag" : [ ],
+      "boss" : null
     }, {
       "slot" : "p2",
       "name" : "Pebblit sauvage 🌿",
@@ -28,14 +29,61 @@
       "ai" : "wild",
       "state" : [ ],
       "mega" : false,
-      "bag" : [ ]
+      "bag" : [ ],
+      "boss" : null
     } ],
     "turnTimerSeconds" : 40,
     "allowBag" : true,
     "allowCapture" : true
   },
   "id" : 0,
-  "hex" : "000192f5a83c4d7e6f8a9b0c1d2e3f4a5b087375727669652d310b706f6c6172697377696c6417736f6469756d2c30313233343536373839616263646566020270311044726573736575736520c3896c697365016f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f4f456d6265726c696e677c7c63686172636f616c7c6b696e646c657c7461636b6c652c656d6265727461707c48617264797c2c2c2c2c2c7c4d7c33312c33312c33312c33312c33312c33317c7c31327c00011b0370617202231802231900000002703214506562626c6974207361757661676520f09f8cbf001f506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c397c0477696c64000000280101"
+  "hex" : "000192f5a83c4d7e6f8a9b0c1d2e3f4a5b087375727669652d310b706f6c6172697377696c6417736f6469756d2c30313233343536373839616263646566020270311044726573736575736520c3896c697365016f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f4f456d6265726c696e677c7c63686172636f616c7c6b696e646c657c7461636b6c652c656d6265727461707c48617264797c2c2c2c2c2c7c4d7c33312c33312c33312c33312c33312c33317c7c31327c00011b037061720223180223190000000002703214506562626c6974207361757661676520f09f8cbf001f506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c397c0477696c6400000000280101"
+}, {
+  "packet" : "BattleStartPacket",
+  "fields" : {
+    "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4b6c",
+    "shardId" : "survie-1",
+    "format" : "polariswild",
+    "seed" : "sodium,0123456789abcdef",
+    "sides" : [ {
+      "slot" : "p1",
+      "name" : "Dresseuse Élise",
+      "playerId" : "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+      "team" : "Emberling||charcoal|kindle|tackle,embertap|Hardy|,,,,,|M|31,31,31,31,31,31||12|",
+      "ai" : "",
+      "state" : [ {
+        "hp" : 27,
+        "status" : "par",
+        "pp" : [ 35, 24 ],
+        "maxPp" : [ 35, 25 ],
+        "itemConsumed" : false
+      } ],
+      "mega" : false,
+      "bag" : [ ],
+      "boss" : null
+    }, {
+      "slot" : "p2",
+      "name" : "Pebblit sauvage 🌿",
+      "playerId" : null,
+      "team" : "Pebblit|||sturdy|tackle||||||9|",
+      "ai" : "wild",
+      "state" : [ ],
+      "mega" : false,
+      "bag" : [ ],
+      "boss" : {
+        "bars" : 3,
+        "barsLeft" : 2,
+        "hpLeft" : 41,
+        "ivs" : 31,
+        "captureForbidden" : true
+      }
+    } ],
+    "turnTimerSeconds" : 40,
+    "allowBag" : true,
+    "allowCapture" : false
+  },
+  "id" : 0,
+  "hex" : "000192f5a83c4d7e6f8a9b0c1d2e3f4b6c087375727669652d310b706f6c6172697377696c6417736f6469756d2c30313233343536373839616263646566020270311044726573736575736520c3896c697365016f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f4f456d6265726c696e677c7c63686172636f616c7c6b696e646c657c7461636b6c652c656d6265727461707c48617264797c2c2c2c2c2c7c4d7c33312c33312c33312c33312c33312c33317c7c31327c00011b037061720223180223190000000002703214506562626c6974207361757661676520f09f8cbf001f506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c397c0477696c64000000010302292001280100"
 }, {
   "packet" : "BattleStartPacket",
   "fields" : {
@@ -57,7 +105,8 @@
         "itemConsumed" : false
       } ],
       "mega" : true,
-      "bag" : [ ]
+      "bag" : [ ],
+      "boss" : null
     }, {
       "slot" : "p2",
       "name" : "Championne",
@@ -74,14 +123,15 @@
         "item" : "examplerevive",
         "count" : 2,
         "effects" : "revive=0.5"
-      } ]
+      } ],
+      "boss" : null
     } ],
     "turnTimerSeconds" : 40,
     "allowBag" : true,
     "allowCapture" : false
   },
   "id" : 0,
-  "hex" : "000192f5a83c4d7e6f8a9b0c1d2e3f4a5b087375727669652d310a706f6c6172697367796d17736f6469756d2c30313233343536373839616263646566020270311044726573736575736520c3896c697365016f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f4f456d6265726c696e677c7c63686172636f616c7c6b696e646c657c7461636b6c652c656d6265727461707c48617264797c2c2c2c2c2c7c4d7c33312c33312c33312c33312c33312c33317c7c31327c00011b037061720223180223190001000270320a4368616d70696f6e6e65001f506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c397c086368616d70696f6e0001020d6578616d706c65706f74696f6e01086865616c3d3230300d6578616d706c65726576697665020a7265766976653d302e35280100"
+  "hex" : "000192f5a83c4d7e6f8a9b0c1d2e3f4a5b087375727669652d310a706f6c6172697367796d17736f6469756d2c30313233343536373839616263646566020270311044726573736575736520c3896c697365016f1c2d3e4b5a4c6d8e7f9a0b1c2d3e4f4f456d6265726c696e677c7c63686172636f616c7c6b696e646c657c7461636b6c652c656d6265727461707c48617264797c2c2c2c2c2c7c4d7c33312c33312c33312c33312c33312c33317c7c31327c00011b03706172022318022319000100000270320a4368616d70696f6e6e65001f506562626c69747c7c7c7374757264797c7461636b6c657c7c7c7c7c7c397c086368616d70696f6e0001020d6578616d706c65706f74696f6e01086865616c3d3230300d6578616d706c65726576697665020a7265766976653d302e3500280100"
 }, {
   "packet" : "BattleStartReplyPacket",
   "fields" : {
@@ -197,10 +247,49 @@
         "maxPp" : [ 56 ],
         "itemConsumed" : true
       } ]
-    } ]
+    } ],
+    "boss" : null
   },
   "id" : 8,
-  "hex" : "080192f5a83c4d7e6f8a9b0c1d2e3f4a5b80800103746965000c02027031010000021e190223190002703201b8020362726e0138013801"
+  "hex" : "080192f5a83c4d7e6f8a9b0c1d2e3f4a5b80800103746965000c02027031010000021e190223190002703201b8020362726e013801380100"
+}, {
+  "packet" : "BattleEndedPacket",
+  "fields" : {
+    "battleId" : "0192f5a8-3c4d-7e6f-8a9b-0c1d2e3f4b6d",
+    "seq" : 16384,
+    "result" : "tie",
+    "reason" : "",
+    "turns" : 12,
+    "teams" : [ {
+      "slot" : "p1",
+      "members" : [ {
+        "hp" : 0,
+        "status" : "",
+        "pp" : [ 30, 25 ],
+        "maxPp" : [ 35, 25 ],
+        "itemConsumed" : false
+      } ]
+    }, {
+      "slot" : "p2",
+      "members" : [ {
+        "hp" : 312,
+        "status" : "brn",
+        "pp" : [ 56 ],
+        "maxPp" : [ 56 ],
+        "itemConsumed" : true
+      } ]
+    } ],
+    "boss" : {
+      "slot" : "p2",
+      "bars" : 3,
+      "barsLeft" : 0,
+      "hpLeft" : 0,
+      "maxHp" : 118,
+      "knockedOut" : true
+    }
+  },
+  "id" : 8,
+  "hex" : "080192f5a83c4d7e6f8a9b0c1d2e3f4b6d80800103746965000c02027031010000021e190223190002703201b8020362726e0138013801010270320300007601"
 }, {
   "packet" : "BattleRecoverPacket",
   "fields" : {

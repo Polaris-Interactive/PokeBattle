@@ -155,7 +155,8 @@ final class BattleOverlay {
                 .component(new PlaceholderContainer()
                         .registerDirect("hp", creature.hp())
                         .registerDirect("max", creature.maxHp())
-                        .registerDirect("percent", creature.hp())));
+                        .registerDirect("percent", creature.hp()))
+                .append(FieldView.bossBars(creature)));
         line.text(anchor, ally ? barLeft + 1 : barLeft + BAR_WIDTH - 1 - line.width(hp), top + HP_Y, hp, true);
         OverlayGlyph status = OverlayGlyph.status(creature.statusId());
         if (status != null)

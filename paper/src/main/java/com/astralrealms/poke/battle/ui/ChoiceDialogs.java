@@ -267,7 +267,8 @@ public class ChoiceDialogs {
             List<Component> lines = new ArrayList<>();
             for (ChoiceView.Creature foe : doubles.foes())
                 if (FieldView.present(foe))
-                    lines.add(PokeBattleMessages.DIALOG_FIELD_FOE.component(this.creature(foe)));
+                    lines.add(PokeBattleMessages.DIALOG_FIELD_FOE.component(this.creature(foe))
+                            .append(FieldView.bossBars(foe)));
             for (ChoiceView.Creature ally : doubles.allies())
                 if (FieldView.present(ally))
                     lines.add(PokeBattleMessages.DIALOG_FIELD_ALLY.component(this.creature(ally)));
@@ -282,7 +283,9 @@ public class ChoiceDialogs {
                 .registerDirect("foe", view.foe().name())
                 .registerDirect("foelevel", view.foe().level())
                 .registerDirect("foepercent", view.foe().hp())
-                .registerDirect("foestatus", this.status(view.foe().status())));
+                .registerDirect("foestatus", this.status(view.foe().status()))
+                // boss-bars ("bar x/N") for a boss, empty otherwise
+                .registerDirect("foeboss", FieldView.bossBars(view.foe())));
     }
 
     private PlaceholderContainer creature(ChoiceView.Creature creature) {
