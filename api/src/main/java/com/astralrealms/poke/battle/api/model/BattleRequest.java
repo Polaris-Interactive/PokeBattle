@@ -21,7 +21,8 @@ import com.astralrealms.poke.core.model.Pokemon;
  * @param wild         the creature as it was rolled when it appeared, signed by PokeCore; null for a trainer
  * @param trainer      the NPC trainer; null for a wild creature
  * @param captureFlags facts about the encounter for ball rules ({@code night}, {@code cave}, {@code fished}...)
- * @param rules        what the player may do and the experience multiplier
+ * @param rules        what the player may do (bag, capture, flee, Mega Evolution), the experience multiplier and what
+ *                     a disconnection does ({@link #allowMega()}, {@link #disconnectPolicy()})
  * @param tag          opaque to PokeBattle, given back by {@code BattleStartEvent} and {@code BattleEndEvent} on
  *                     whichever server fires them (it survives recovery); null for none
  * @param stage        where the battle takes place (feet of the player's side, facing the opponent), null to lay it
@@ -135,6 +136,42 @@ public record BattleRequest(String format, Player player, @Nullable SignedRoll w
     public BattleRequest withLead(@Nullable UUID lead) {
         return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, this.rules,
                 this.tag, this.stage, this.place, this.spots, lead, this.standIns);
+    }
+
+    /**
+     * Whether the battle allows Mega Evolution ({@link BattleRules#mega()}); the player still needs the Mega Ring.
+     */
+    public boolean allowMega() {
+        return this.rules.mega();
+    }
+
+    /**
+     * What the player's disconnection does ({@link BattleRules#disconnect()}).
+     */
+    public DisconnectPolicy disconnectPolicy() {
+        return this.rules.disconnect();
+    }
+
+    /**
+     * The same battle with or without Mega Evolution.
+     */
+    public BattleRequest withMega(boolean allowMega) {
+        return this.withRules(this.rules.withMega(allowMega));
+    }
+
+    /**
+     * The same battle with another disconnection policy; null for {@link DisconnectPolicy#HOLD}.
+     */
+    public BattleRequest withDisconnect(@Nullable DisconnectPolicy policy) {
+        return this.withRules(this.rules.withDisconnect(policy));
+    }
+
+    /**
+     * The same battle with other rules; null for the defaults of its kind.
+     */
+    public BattleRequest withRules(@Nullable BattleRules rules) {
+        return new BattleRequest(this.format, this.player, this.wild, this.trainer, this.captureFlags, rules,
+                this.tag, this.stage, this.place, this.spots, this.lead, this.standIns);
     }
 
     /**

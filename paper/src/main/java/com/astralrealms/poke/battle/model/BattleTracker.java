@@ -29,6 +29,13 @@ public class BattleTracker {
     /** By opponent on the field, the side's creatures that were out against it. */
     private final Map<String, Set<String>> participants = new HashMap<>();
     private final List<Defeat> defeats = new ArrayList<>();
+    /**
+     * By creature ({@code side:label}), the forme it changed into for the rest of the battle ({@code |detailschange|}:
+     * Mega Evolution), as an id.
+     */
+    private final Map<String, String> formes = new HashMap<>();
+    /** Creatures ({@code side:label}) that Mega Evolved. */
+    private final Set<String> megas = new LinkedHashSet<>();
     private @Nullable Capture capture;
     private int turn;
     /** Creatures each side has on the field at once: 1 in singles, 2 in doubles. */
@@ -72,6 +79,12 @@ public class BattleTracker {
             case "turn" -> this.turn = parseInt(line.arg(0));
             case "gametype" -> this.slots = Math.max(this.slots, slots(line.arg(0)));
             case "polaris-ball" -> this.onBall(line);
+            case "detailschange" -> this.onDetailsChange(PokemonRef.parse(line.arg(0)), line.arg(1));
+            case "-mega" -> {
+                PokemonRef ref = PokemonRef.parse(line.arg(0));
+                if (ref != null)
+                    this.megas.add(key(ref.side(), ref.label()));
+            }
             default -> {
             }
         }
@@ -147,6 +160,33 @@ public class BattleTracker {
             this.participants.values().forEach(fought -> fought.remove(ref.label()));
         else
             this.defeats.add(new Defeat(ref.label(), this.participants.getOrDefault(ref.label(), Set.of())));
+    }
+
+    /**
+     * {@code |detailschange|<creature>|<Species-Forme>, L50, M}: a lasting forme change (Mega Evolution).
+     */
+    private void onDetailsChange(@Nullable PokemonRef ref, String details) {
+        if (ref == null)
+            return;
+        int comma = details.indexOf(',');
+        String species = ProtocolLine.toId(comma < 0 ? details : details.substring(0, comma));
+        if (!species.isEmpty())
+            this.formes.put(key(ref.side(), ref.label()), species);
+    }
+
+    /**
+     * The forme a creature changed into for the rest of the battle ({@code <species><forme>} as an id: a Mega
+     * Evolution), null when it did not.
+     */
+    public @Nullable String forme(String side, String label) {
+        return this.formes.get(key(side, label));
+    }
+
+    /**
+     * Whether a creature Mega Evolved in this battle.
+     */
+    public boolean megaEvolved(String side, String label) {
+        return this.megas.contains(key(side, label));
     }
 
     /**

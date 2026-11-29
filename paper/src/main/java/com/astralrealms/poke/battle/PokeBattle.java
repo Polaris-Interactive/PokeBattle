@@ -27,6 +27,7 @@ import com.astralrealms.poke.battle.network.ShardPacketListener;
 import com.astralrealms.poke.battle.service.BattleLocks;
 import com.astralrealms.poke.battle.service.BattleRecords;
 import com.astralrealms.poke.battle.service.BattleServiceImpl;
+import com.astralrealms.poke.battle.service.MegaRings;
 import com.astralrealms.poke.battle.ui.BattleStages;
 import com.astralrealms.poke.battle.ui.BattleUi;
 import com.astralrealms.poke.battle.ui.ChoiceDialogs;
@@ -64,6 +65,8 @@ public final class PokeBattle extends AstralPaperPlugin {
 
     // Services
     private BattleServiceImpl battles;
+    /** Who carries the Mega Ring; the progression fact {@code mega.ring}. */
+    private MegaRings megaRings;
     /** Sends players to arenas, null without PolarisInstances-Bridge. */
     private @Nullable ArenaRequests arenas;
 
@@ -81,6 +84,7 @@ public final class PokeBattle extends AstralPaperPlugin {
         this.cache.connect();
 
         // Services
+        this.megaRings = new MegaRings(this);
         String shardId = AstralPaperAPI.serverInformation().id();
         this.battles = new BattleServiceImpl(this, new BattleTransport(this.messaging), new BattleLocks(this.cache),
                 new BattleRecords(this.cache), shardId);
@@ -111,6 +115,10 @@ public final class PokeBattle extends AstralPaperPlugin {
 
         // Listeners
         this.registerListeners(new BattleConnectionListener(this.battles));
+        this.registerListeners(this.megaRings);
+        // Mega Ring owners as the progression fact mega.ring; analytics listed for /pokecore analytics
+        this.megaRings.start();
+        PokeCoreAPI.get().analytics().declare(PokeBattleAnalytics.all());
         StagingListener staging = new StagingListener(this);
         this.registerListeners(staging);
         staging.start();
@@ -148,6 +156,8 @@ public final class PokeBattle extends AstralPaperPlugin {
     public void onDisable() {
         super.onDisable();
 
+        if (this.megaRings != null)
+            this.megaRings.stop();
         if (this.battles != null)
             this.battles.shutdown();
         if (this.ui != null)

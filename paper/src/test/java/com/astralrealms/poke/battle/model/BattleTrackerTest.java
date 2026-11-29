@@ -95,4 +95,21 @@ class BattleTrackerTest {
         assertThat(gains.get(1).evs().def()).isEqualTo(1);
         assertThat(gains.get(1).friendship()).isEqualTo(1);
     }
+
+    @Test
+    void recordsAMegaEvolutionAndItsForme() {
+        BattleTracker tracker = feed(
+                "|switch|p1a: 1|Emberling, L10, M|31/31",
+                "|switch|p2a: 1|Pebblit, L9|100/100",
+                "|turn|1",
+                "|detailschange|p1a: 1|Emberling-Mega, L10, M",
+                "|-mega|p1a: 1|Emberling|Emberlingite");
+
+        assertThat(tracker.megaEvolved("p1", "1")).isTrue();
+        assertThat(tracker.forme("p1", "1")).isEqualTo("emberlingmega");
+        assertThat(tracker.megaEvolved("p2", "1")).isFalse();
+        assertThat(tracker.forme("p2", "1")).isNull();
+        // It is still the same creature on the field
+        assertThat(tracker.active("p1")).isEqualTo("1");
+    }
 }

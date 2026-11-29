@@ -156,6 +156,8 @@ final class BattleHud {
     private BattleBag.@Nullable Entry item;
     /** The move being aimed (doubles). */
     private ChoiceView.@Nullable Move aimed;
+    /** The Mega Evolution toggle of the moves menu: the move picked next goes with it. Off with every new choice. */
+    private boolean mega;
     private long deadline;
     /** The team as the last choice told it: the details of the player's creature outlive the choice. */
     private List<ChoiceView.Member> team = List.of();
@@ -411,6 +413,7 @@ final class BattleHud {
 
     void choose(ChoiceView view) {
         this.choice = view;
+        this.mega = false;
         this.team = view.team();
         this.field = FieldView.of(view);
         this.deadline = this.turnTimerSeconds > 0 ? view.askedAt() + this.turnTimerSeconds * 1000L : 0;
@@ -500,6 +503,13 @@ final class BattleHud {
                                     .registerDirect("pp", pp(move.pp(), move.maxPp()))),
                             tint == null ? null : HudArt.FRAME_MOVE, null, tint));
                 }
+                if (view.actions().mega())
+                    entries.add(new Entry((this.mega
+                            ? PokeBattleMessages.HUD_MEGA_BUTTON_ARMED
+                            : PokeBattleMessages.HUD_MEGA_BUTTON).component(), () -> {
+                        this.mega = !this.mega;
+                        this.show(Menu.MOVES);
+                    }, null));
             }
             case TEAM -> {
                 // The whole team, so the player sees who is left; only those who can be sent in can be clicked
@@ -576,7 +586,8 @@ final class BattleHud {
      */
     private void pick(ChoiceView view, ChoiceView.Move move) {
         if (view.targets(move).isEmpty()) {
-            this.handler().choose(this.player, view, "move " + move.index());
+            this.handler().choose(this.player, view, "move " + move.index()
+                                                     + (this.mega && view.actions().mega() ? " mega" : ""));
             return;
         }
         this.aimed = move;

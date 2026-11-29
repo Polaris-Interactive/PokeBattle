@@ -24,9 +24,12 @@ import com.google.gson.JsonParser;
  * @param team        the side's creatures in their current order, the active ones first: {@code switch N} names a
  *                    position here
  * @param slots       each active position, in order ({@code a}, then {@code b}); one in singles
+ * @param canMegaEvo  the (first) active creature can Mega Evolve with this turn's move ({@code move N mega}): it holds
+ *                    its Mega Stone, the side has not Mega Evolved yet, and the battle allows the side (the worker
+ *                    only offers it then)
  */
 public record ChoiceRequest(int rqid, boolean waiting, boolean forceSwitch, boolean trapped, boolean reviving,
-                            List<MoveOption> moves, List<TeamMember> team, List<Slot> slots) {
+                            List<MoveOption> moves, List<TeamMember> team, List<Slot> slots, boolean canMegaEvo) {
 
     /** Showdown move targets the player picks in doubles; every other kind needs none. */
     private static final Set<String> CHOSEN_TARGETS = Set.of("normal", "any", "adjacentAlly", "adjacentAllyOrSelf",
@@ -117,6 +120,7 @@ public record ChoiceRequest(int rqid, boolean waiting, boolean forceSwitch, bool
         List<Boolean> trappedBySlot = new ArrayList<>();
         // A position with nobody on it (a side with fewer creatures than positions) comes as null
         List<Boolean> emptyBySlot = new ArrayList<>();
+        boolean canMegaEvo = false;
         if (!forceSwitch && root.has("active"))
             for (JsonElement element : root.getAsJsonArray("active")) {
                 List<MoveOption> moves = new ArrayList<>();
@@ -127,6 +131,8 @@ public record ChoiceRequest(int rqid, boolean waiting, boolean forceSwitch, bool
                     continue;
                 }
                 JsonObject active = element.getAsJsonObject();
+                if (movesBySlot.isEmpty())
+                    canMegaEvo = active.has("canMegaEvo") && active.get("canMegaEvo").getAsBoolean();
                 trappedBySlot.add((active.has("trapped") && active.get("trapped").getAsBoolean())
                         || (active.has("maybeTrapped") && active.get("maybeTrapped").getAsBoolean()));
                 JsonArray list = active.has("moves") ? active.getAsJsonArray("moves") : new JsonArray();
@@ -171,7 +177,8 @@ public record ChoiceRequest(int rqid, boolean waiting, boolean forceSwitch, bool
                     forceSwitch || i >= movesBySlot.size() ? List.of() : movesBySlot.get(i)));
         }
         Slot first = slots.getFirst();
-        return new ChoiceRequest(rqid, waiting, forceSwitch, first.trapped(), reviving, first.moves(), team, slots);
+        return new ChoiceRequest(rqid, waiting, forceSwitch, first.trapped(), reviving, first.moves(), team, slots,
+                canMegaEvo && !waiting);
     }
 
     private static boolean isDisabled(JsonObject move) {
@@ -260,6 +267,14 @@ public record ChoiceRequest(int rqid, boolean waiting, boolean forceSwitch, bool
      */
     public boolean canAct() {
         return !this.waiting && !this.forceSwitch && !this.moves.isEmpty() && !this.doubles();
+    }
+
+    /**
+     * Whether {@code move N mega} is legal: a move request in singles whose creature can Mega Evolve (the doubles
+     * choice UI does not offer it).
+     */
+    public boolean canMegaEvolve(int index) {
+        return this.canMegaEvo && !this.doubles() && this.canUseMove(index);
     }
 
     public boolean canUseMove(int index) {

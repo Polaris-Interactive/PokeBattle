@@ -95,10 +95,17 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
 
     /**
      * Ball, bag and flee buttons: allowed by the battle, and only when the active creature acts (not a forced switch).
+     *
+     * @param mega the Mega Evolution toggle of the moves: the battle allows the player (Mega Ring) and the request offers
+     *             it this turn
      */
-    public record Actions(boolean capture, boolean bag, boolean flee) {
+    public record Actions(boolean capture, boolean bag, boolean flee, boolean mega) {
 
-        public static final Actions NONE = new Actions(false, false, false);
+        public static final Actions NONE = new Actions(false, false, false, false);
+
+        public Actions(boolean capture, boolean bag, boolean flee) {
+            this(capture, bag, flee, false);
+        }
     }
 
     /**
@@ -226,7 +233,8 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
         Actions actions = Actions.NONE;
         if (request.canAct()) {
             Battle.Options options = battle.options();
-            actions = new Actions(options.capture() && options.wildRoll() != null, options.bag(), options.flee());
+            actions = new Actions(options.capture() && options.wildRoll() != null, options.bag(), options.flee(),
+                    options.megaAllowed() && request.canMegaEvo());
         }
         long askedAt = System.currentTimeMillis();
         if (!request.doubles())

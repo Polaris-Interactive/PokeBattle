@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jetbrains.annotations.Nullable;
 
 import com.astralrealms.core.packet.Packet;
+import com.astralrealms.poke.battle.api.model.DisconnectPolicy;
 import com.astralrealms.poke.battle.protocol.ChoiceRequest;
 import com.astralrealms.poke.core.mechanics.generation.GeneratedCreature;
 import com.astralrealms.poke.core.mechanics.generation.SignedRoll;
@@ -86,13 +87,27 @@ public class Battle {
      * @param tag                  the request's tag, given back by the battle's events
      * @param standIns             the player's side are stand-ins, not stored creatures: nothing is written when it
      *                             ends; null for false
+     * @param mega                 the player may Mega Evolve (the request allows it and they own the Mega Ring); null
+     *                             for false
+     * @param disconnect           what the player's disconnection does; null for {@link DisconnectPolicy#HOLD}
      */
     public record Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
                           Set<String> captureFlags, String metAt, @Nullable String trainer,
-                          @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns) {
+                          @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns,
+                          @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect) {
 
         public Options {
             captureFlags = captureFlags == null ? Set.of() : Set.copyOf(captureFlags);
+        }
+
+        /**
+         * Options without Mega Evolution, holding the battle on a disconnection.
+         */
+        public Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
+                       Set<String> captureFlags, String metAt, @Nullable String trainer,
+                       @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns) {
+            this(capture, bag, flee, wildRoll, captureFlags, metAt, trainer, experienceMultiplier, tag, standIns, null,
+                    null);
         }
 
         /**
@@ -121,6 +136,26 @@ public class Battle {
          */
         public boolean foughtByStandIns() {
             return Boolean.TRUE.equals(this.standIns);
+        }
+
+        /**
+         * Whether the player may Mega Evolve in this battle.
+         */
+        public boolean megaAllowed() {
+            return Boolean.TRUE.equals(this.mega);
+        }
+
+        public DisconnectPolicy disconnectPolicy() {
+            return this.disconnect == null ? DisconnectPolicy.HOLD : this.disconnect;
+        }
+
+        /**
+         * The same options with the battle's Mega Evolution and disconnection rules.
+         */
+        public Options with(boolean mega, @Nullable DisconnectPolicy disconnect) {
+            return new Options(this.capture, this.bag, this.flee, this.wildRoll, this.captureFlags, this.metAt,
+                    this.trainer, this.experienceMultiplier, this.tag, this.standIns, mega ? Boolean.TRUE : null,
+                    disconnect == null || disconnect == DisconnectPolicy.HOLD ? null : disconnect);
         }
     }
 
