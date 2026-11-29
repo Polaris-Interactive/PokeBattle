@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import org.bukkit.Bukkit;
@@ -43,6 +44,7 @@ import com.astralrealms.poke.battle.api.model.BossSpec;
 import com.astralrealms.poke.battle.api.model.BossState;
 import com.astralrealms.poke.battle.api.model.DisconnectPolicy;
 import com.astralrealms.poke.battle.api.model.TrainerOpponent;
+import com.astralrealms.poke.battle.api.raid.RaidRequest;
 import com.astralrealms.poke.battle.api.service.BattleService;
 import com.astralrealms.poke.battle.configuration.PokeBattleConfiguration;
 import com.astralrealms.poke.battle.configuration.PokeBattleMessages;
@@ -64,6 +66,9 @@ import com.astralrealms.poke.battle.network.packet.BattleStartPacket;
 import com.astralrealms.poke.battle.network.packet.BattleStartReplyPacket;
 import com.astralrealms.poke.battle.network.packet.BattleTeamState;
 import com.astralrealms.poke.battle.network.packet.BattleUpdatePacket;
+import com.astralrealms.poke.battle.network.packet.RaidPlayerSpec;
+import com.astralrealms.poke.battle.network.packet.RaidShieldSpec;
+import com.astralrealms.poke.battle.network.packet.RaidStartPacket;
 import com.astralrealms.poke.battle.protocol.ChoiceRequest;
 import com.astralrealms.poke.battle.protocol.Condition;
 import com.astralrealms.poke.battle.protocol.PokemonRef;
@@ -264,6 +269,181 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                     this.discard(battle);
                     return BattleStartResult.ERROR;
                 });
+    }
+
+    // ---- Raids ----
+
+    /**
+     * One player of a raid to start: their party, {@code lead} first.
+     */
+    public record RaidEntrant(Player player, @Nullable UUID lead) {
+    }
+
+    /**
+     * A raid's start, as far as this service took it.
+     *
+     * @param failedPlayer the player that kept it from starting, null when it was not one (or it started)
+     * @param battles      each player's own battle, by player (also when it did not start)
+     * @param workerId     the worker that took it, null when none did
+     */
+    public record RaidStart(BattleStartResult result, @Nullable UUID failedPlayer, Map<UUID, UUID> battles,
+                            @Nullable String workerId) {
+    }
+
+    /**
+     * Starts a raid: every player gets their own battle against a mirror of the boss (side p1, format
+     * {@code polarisraid}), all in one start the worker coordinates. Every player is locked like for any battle; the
+     * battles write nothing when they end. Creatures enter at full health (a raid reads no condition).
+     *
+     * @param raidId           also the start's reply id
+     * @param boss             the boss as content gives it (defaults rolled here, once); its moves empty for the
+     *                         worker's pick
+     * @param bossMaxHp        the raid's absolute maximum HP for the boss, 0 for its own
+     * @param shields          as the worker takes them
+     * @param turnTimerSeconds 0 for {@code battle.turn-timer-seconds}
+     */
+    public CompletableFuture<RaidStart> startRaid(UUID raidId, List<RaidEntrant> entrants, TrainerMember boss,
+                                                  int bossMaxHp, int lives, int turnLimit,
+                                                  List<RaidShieldSpec> shields,
+                                                  boolean bag, boolean mega, String ai, int turnTimerSeconds,
+                                                  @Nullable String tag) {
+        SpeciesRegistry registry = PokeCoreAPI.get().species();
+        Map<UUID, UUID> battleIds = new LinkedHashMap<>();
+        for (RaidEntrant entrant : entrants)
+            battleIds.put(entrant.player().getUniqueId(), UuidV7.generate());
+        BiFunction<BattleStartResult, @Nullable UUID, CompletableFuture<RaidStart>> failed =
+                (result, playerId) -> CompletableFuture.completedFuture(new RaidStart(result, playerId, battleIds, null));
+
+        List<String> errors = PokeCoreAPI.get().creation().validate(List.of(boss));
+        if (!errors.isEmpty()) {
+            this.plugin.getSLF4JLogger().error("Raid {}: its boss is invalid: {}", raidId, String.join("; ", errors));
+            return failed.apply(BattleStartResult.ERROR, null);
+        }
+        TrainerMember completed = PokeCoreAPI.get().creation().complete(boss);
+        String bossLabel = Battle.label(0);
+        PackedSet bossSet;
+        try {
+            bossSet = BattleSets.of(completed, bossLabel, registry);
+        } catch (IllegalArgumentException e) {
+            this.plugin.getSLF4JLogger().error("Raid {}: its boss cannot be built", raidId, e);
+            return failed.apply(BattleStartResult.ERROR, null);
+        }
+        // Moves left to the worker: the first Random Battle set of a final form, else its last level-up moves
+        if (boss.moves().isEmpty())
+            bossSet = new PackedSet(bossSet.name(), bossSet.species(), bossSet.item(), bossSet.ability(), List.of(),
+                    bossSet.nature(), bossSet.evs(), bossSet.gender(), bossSet.ivs(), bossSet.shiny(), bossSet.level(),
+                    bossSet.happiness(), bossSet.pokeball(), bossSet.hpType(), bossSet.gigantamax(),
+                    bossSet.dynamaxLevel(), bossSet.teraType());
+        Battle.Foe foe = Battle.Foe.of(bossLabel, completed);
+
+        List<Battle> mirrors = new ArrayList<>();
+        List<Player> players = new ArrayList<>();
+        List<RaidPlayerSpec> specs = new ArrayList<>();
+        for (RaidEntrant entrant : entrants) {
+            Player player = entrant.player();
+            UUID playerId = player.getUniqueId();
+            List<Battle.Ally> allies = this.raidAllies(playerId, entrant.lead());
+            if (allies.isEmpty())
+                return failed.apply(BattleStartResult.NO_USABLE_CREATURE, playerId);
+            boolean playerMega = mega && (Bukkit.isOwnedByCurrentRegion(player)
+                    ? this.plugin.megaRings().owns(player)
+                    : this.plugin.megaRings().cached(playerId));
+            Battle.Options options = new Battle.Options(false, bag, false, null, Set.of(), player.getWorld().getName(),
+                    null, null, tag, null, playerMega ? Boolean.TRUE : null, null, raidId.toString());
+            Battle mirror = new Battle(battleIds.get(playerId), RaidRequest.FORMAT,
+                    playerId, allies, List.of(foe), options);
+            List<PackedSet> sets = new ArrayList<>();
+            try {
+                for (Battle.Ally ally : allies)
+                    sets.add(BattleSets.of(ally.pokemon(), ally.label(), registry));
+            } catch (IllegalArgumentException e) {
+                this.plugin.getSLF4JLogger().error("Raid {}: the team of {} cannot be built", raidId, player.getName(), e);
+                return failed.apply(BattleStartResult.ERROR, playerId);
+            }
+            mirrors.add(mirror);
+            players.add(player);
+            specs.add(new RaidPlayerSpec(mirror.id(), playerId,
+                    trainerName(player.getName()), PackedTeam.pack(sets), playerMega));
+        }
+
+        // Reserved here first, all or none
+        List<Battle> reserved = new ArrayList<>();
+        for (Battle mirror : mirrors) {
+            if (this.byPlayer.putIfAbsent(mirror.playerId(), mirror.id()) != null) {
+                reserved.forEach(this::forget);
+                return failed.apply(BattleStartResult.ALREADY_IN_BATTLE, mirror.playerId());
+            }
+            this.battles.put(mirror.id(), mirror);
+            reserved.add(mirror);
+        }
+
+        PokeBattleConfiguration configuration = this.plugin.configuration();
+        RaidStartPacket packet =
+                new RaidStartPacket(raidId, this.shardId,
+                        RaidRequest.FORMAT, "",
+                        turnTimerSeconds > 0 ? turnTimerSeconds : configuration.battle().turnTimerSeconds(), bag,
+                        specs, PackedTeam.pack(List.of(bossSet)), bossMaxHp, ai, lives, turnLimit, shields);
+        Duration ttl = configuration.battle().lockTtl();
+        List<CompletableFuture<Boolean>> locks = mirrors.stream()
+                .map(mirror -> this.locks.acquire(mirror.playerId(), mirror.id(), ttl))
+                .toList();
+        return CompletableFuture.allOf(locks.toArray(CompletableFuture[]::new))
+                .thenCompose(_ -> {
+                    for (int i = 0; i < mirrors.size(); i++) {
+                        if (locks.get(i).join())
+                            continue;
+                        UUID busy = mirrors.get(i).playerId();
+                        mirrors.forEach(this::discard);
+                        return failed.apply(BattleStartResult.ALREADY_IN_BATTLE, busy);
+                    }
+                    CompletableFuture<?>[] contexts = mirrors.stream()
+                            .map(mirror -> this.records.saveContext(BattleContext.of(mirror, null), ttl))
+                            .toArray(CompletableFuture[]::new);
+                    return CompletableFuture.allOf(contexts)
+                            .thenCompose(_ -> this.transport.startRaid(packet, configuration.start().timeout(),
+                                    configuration.start().attempts()))
+                            .thenApply(reply -> {
+                                if (reply == null || !reply.accepted()) {
+                                    this.plugin.getSLF4JLogger().warn("Raid {} did not start: {}", raidId,
+                                            reply == null ? "no worker answered" : reply.reason());
+                                    mirrors.forEach(this::discard);
+                                    return new RaidStart(reply == null ? BattleStartResult.NO_WORKER
+                                            : BattleStartResult.REFUSED, null, battleIds, null);
+                                }
+                                for (int i = 0; i < mirrors.size(); i++)
+                                    this.onStartReply(mirrors.get(i), players.get(i), reply);
+                                return new RaidStart(BattleStartResult.STARTED, null, battleIds, reply.workerId());
+                            });
+                })
+                .exceptionally(throwable -> {
+                    this.plugin.getSLF4JLogger().error("Starting raid {} failed", raidId, throwable);
+                    mirrors.forEach(this::discard);
+                    return new RaidStart(BattleStartResult.ERROR, null, battleIds, null);
+                });
+    }
+
+    /**
+     * A raid player's party as it fights: everyone, the lead first, at full health (a raid reads no condition). Empty
+     * when the party is not loaded here or empty.
+     */
+    private List<Battle.Ally> raidAllies(UUID playerId, @Nullable UUID lead) {
+        TrainerStorage storage = PokeCoreAPI.get().trainers().cached(playerId).orElse(null);
+        if (storage == null)
+            return List.of();
+        List<Pokemon> party = new ArrayList<>(storage.partyMembers());
+        if (lead != null)
+            party.stream()
+                    .filter(pokemon -> pokemon.id().equals(lead))
+                    .findFirst()
+                    .ifPresent(first -> {
+                        party.remove(first);
+                        party.addFirst(first);
+                    });
+        List<Battle.Ally> allies = new ArrayList<>();
+        for (Pokemon pokemon : party)
+            if (allies.size() < MAX_TEAM)
+                allies.add(new Battle.Ally(Battle.label(allies.size()), pokemon));
+        return allies;
     }
 
     /**
@@ -1268,7 +1448,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
     private void settleClaimed(Battle battle, BattleEndedPacket ended, boolean retaken, int attempt) {
         BattleTracker.Capture capture = battle.tracker().capture();
         BattleOutcome outcome = outcome(battle, ended);
-        if (battle.options().foughtByStandIns()) {
+        // Stand-ins and raids write nothing: only the outcome is told (a raid's rewards are its caller's)
+        if (battle.options().writesNothing()) {
             this.settleStandIns(battle, outcome, ended);
             return;
         }
@@ -1534,6 +1715,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
 
     private void tell(Player player, Battle battle, BattleOutcome outcome, @Nullable CreationResult creation,
                       List<ExperienceGain> gains, @Nullable List<Progression> progressions) {
+        if (battle.options().inRaid()) {
+            switch (outcome) {
+                case WON -> PokeBattleMessages.RAID_WON.message(player);
+                case LOST, TIE -> PokeBattleMessages.RAID_LOST.message(player);
+                default -> PokeBattleMessages.RAID_ABORTED.message(player);
+            }
+            return;
+        }
         PlaceholderContainer trainer = new PlaceholderContainer().registerDirect("trainer",
                 battle.options().trainer() == null ? "" : battle.options().trainer());
         switch (outcome) {
@@ -1838,6 +2027,9 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         // A stopping server kicks everyone: its battles go on and are replayed when the players come back, whatever
         // the policy (a restart never forfeits)
         if (Bukkit.isStopping() || !this.plugin.isEnabled())
+            return;
+        // A raid never ends for one player's absence: the worker passes their turns until they come back
+        if (battle.options().inRaid())
             return;
         boolean forfeit = battle.options().disconnectPolicy() == DisconnectPolicy.FORFEIT;
         Duration grace = forfeit

@@ -16,7 +16,40 @@ import com.astralrealms.poke.battle.model.RewardCalculator;
 @ConfigSerializable
 public record PokeBattleConfiguration(Settings settings, Start start, Battle battle, @Nullable Recovery recovery,
                                       @Nullable Arena arena, Rewards rewards, Dialog dialog, Stage stage,
-                                      @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging) {
+                                      @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging,
+                                      @Nullable Raid raid) {
+
+    private static final Duration DEFAULT_RAID_HOST_LEASE = Duration.ofSeconds(30);
+
+    /**
+     * A configuration without a {@code raid} section (as it was before raids).
+     */
+    public PokeBattleConfiguration(Settings settings, Start start, Battle battle, @Nullable Recovery recovery,
+                                   @Nullable Arena arena, Rewards rewards, Dialog dialog, Stage stage,
+                                   @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging) {
+        this(settings, start, battle, recovery, arena, rewards, dialog, stage, creatures, hud, staging, null);
+    }
+
+    /**
+     * {@code raid}, its missing keys at their defaults.
+     */
+    public Raid raidOrDefault() {
+        Raid section = this.raid;
+        Duration lease = section == null || section.hostLease() == null || section.hostLease().isNegative()
+                         || section.hostLease().isZero()
+                ? DEFAULT_RAID_HOST_LEASE
+                : section.hostLease();
+        return new Raid(lease);
+    }
+
+    /**
+     * @param hostLease how long a raid's host lease lasts in Redis; set again every {@code recovery.check-interval}
+     *                  while the raid runs. A worker aborts a raid whose host lease is gone (the host crashed): within
+     *                  about 20 s after it lapses
+     */
+    @ConfigSerializable
+    public record Raid(@Nullable Duration hostLease) {
+    }
 
     private static final Duration DEFAULT_FORFEIT_GRACE = Duration.ofSeconds(5);
 

@@ -251,4 +251,26 @@ class BattleContextTest {
         assertThat(read.options().disconnectPolicy())
                 .isEqualTo(com.astralrealms.poke.battle.api.model.DisconnectPolicy.HOLD);
     }
+
+    @Test
+    void aRaidBattleKeepsItsRaidAndWritesNothing() {
+        String raidId = UUID.randomUUID().toString();
+        BattleContext context = new BattleContext(UUID.randomUUID(), "polarisraid", UUID.randomUUID(),
+                List.of(UUID.randomUUID()), List.of(Battle.Foe.of("1", TrainerMember.of("fakemon", null, 50))),
+                new Battle.Options(false, false, false, null, Set.of(), "ressource", null, null, "den-1", null, null,
+                        null, raidId));
+
+        BattleContext read = BattleContext.fromJson(context.toJson());
+
+        assertThat(read).isEqualTo(context);
+        assertThat(read.options().raid()).isEqualTo(raidId);
+        assertThat(read.options().inRaid()).isTrue();
+        assertThat(read.options().writesNothing()).isTrue();
+        // Stored creatures, read back from storage: not kept whole like stand-ins
+        assertThat(read.standIns()).isNull();
+        // A context written before raids reads as no raid
+        String old = context.toJson().replace(",\"raid\":\"" + raidId + "\"", "");
+        assertThat(BattleContext.fromJson(old).options().inRaid()).isFalse();
+        assertThat(new Battle.Options(false, false, false, null, Set.of(), "w").writesNothing()).isFalse();
+    }
 }

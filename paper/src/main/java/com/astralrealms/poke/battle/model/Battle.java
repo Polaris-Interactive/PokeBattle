@@ -90,14 +90,28 @@ public class Battle {
      * @param mega                 the player may Mega Evolve (the request allows it and they own the Mega Ring); null
      *                             for false
      * @param disconnect           what the player's disconnection does; null for {@link DisconnectPolicy#HOLD}
+     * @param raid                 the raid this battle is the player's part of (their mirror of the boss), its id;
+     *                             null for an ordinary battle. A raid battle writes nothing when it ends and never
+     *                             ends on a disconnection (the worker takes the player's turns)
      */
     public record Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
                           Set<String> captureFlags, String metAt, @Nullable String trainer,
                           @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns,
-                          @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect) {
+                          @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect, @Nullable String raid) {
 
         public Options {
             captureFlags = captureFlags == null ? Set.of() : Set.copyOf(captureFlags);
+        }
+
+        /**
+         * Options of a battle that is no raid.
+         */
+        public Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
+                       Set<String> captureFlags, String metAt, @Nullable String trainer,
+                       @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns,
+                       @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect) {
+            this(capture, bag, flee, wildRoll, captureFlags, metAt, trainer, experienceMultiplier, tag, standIns, mega,
+                    disconnect, null);
         }
 
         /**
@@ -139,6 +153,20 @@ public class Battle {
         }
 
         /**
+         * Whether the battle is a player's part of a raid.
+         */
+        public boolean inRaid() {
+            return this.raid != null;
+        }
+
+        /**
+         * Whether nothing is written when the battle ends (stand-ins, raids): its outcome is only told.
+         */
+        public boolean writesNothing() {
+            return this.foughtByStandIns() || this.inRaid();
+        }
+
+        /**
          * Whether the player may Mega Evolve in this battle.
          */
         public boolean megaAllowed() {
@@ -155,7 +183,7 @@ public class Battle {
         public Options with(boolean mega, @Nullable DisconnectPolicy disconnect) {
             return new Options(this.capture, this.bag, this.flee, this.wildRoll, this.captureFlags, this.metAt,
                     this.trainer, this.experienceMultiplier, this.tag, this.standIns, mega ? Boolean.TRUE : null,
-                    disconnect == null || disconnect == DisconnectPolicy.HOLD ? null : disconnect);
+                    disconnect == null || disconnect == DisconnectPolicy.HOLD ? null : disconnect, this.raid);
         }
     }
 

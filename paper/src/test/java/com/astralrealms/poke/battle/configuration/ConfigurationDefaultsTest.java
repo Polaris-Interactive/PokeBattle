@@ -30,6 +30,7 @@ class ConfigurationDefaultsTest {
             assertThat(staging.radius()).isEqualTo(6.5);
             assertThat(staging.particle()).isEqualTo("end_rod");
             assertThat(staging.interval()).isEqualTo(Duration.ofMillis(500));
+            assertThat(configuration.raidOrDefault().hostLease()).isEqualTo(Duration.ofSeconds(30));
         }
     }
 

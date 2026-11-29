@@ -139,4 +139,22 @@ class BattleTrackerTest {
         assertThat(feed("|polaris-boss|p2|4|3|start").boss("p2")).isNull();
         assertThat(feed("|polaris-boss|p2|x|3|start").boss("p2")).isNull();
     }
+
+    @Test
+    void tracksTheRaidStatusOfEachTurn() {
+        BattleTracker tracker = feed(
+                "|switch|p1a: 1|Emberling, L10, M|31/31",
+                "|switch|p2a: 1|Pebblit, L9|100/100",
+                "|polaris-raid|status|1|30|4|4|0|act",
+                "|turn|1",
+                "|polaris-raid|shield|p2a: 1|1",
+                "|polaris-raid|life|p1|3|4",
+                "|polaris-raid|status|2|30|3|4|1|skip");
+
+        assertThat(tracker.raid()).isEqualTo(new BattleTracker.RaidStatus(2, 30, 3, 4, true, "skip"));
+        assertThat(feed("|switch|p2a: 1|Pebblit, L9|100/100").raid()).isNull();
+        // A malformed status changes nothing
+        assertThat(feed("|polaris-raid|status|1|30|4|4|0|act", "|polaris-raid|status|x|30|4|4|0|act").raid())
+                .isEqualTo(new BattleTracker.RaidStatus(1, 30, 4, 4, false, "act"));
+    }
 }

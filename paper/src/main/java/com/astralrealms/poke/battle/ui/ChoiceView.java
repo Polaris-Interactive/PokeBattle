@@ -119,13 +119,21 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
      * @param boss    its HP bars when it is a boss (the HUD shows "bar x/N"), null for an ordinary creature
      */
     public record Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species,
-                           BattleTracker.@Nullable BossBars boss) {
+                           BattleTracker.@Nullable BossBars boss, BattleTracker.@Nullable RaidStatus raid) {
 
         /**
          * An ordinary creature (no boss bars).
          */
         public Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species) {
-            this(name, level, hp, maxHp, status, statusId, species, null);
+            this(name, level, hp, maxHp, status, statusId, species, null, null);
+        }
+
+        /**
+         * A creature outside raids.
+         */
+        public Creature(String name, int level, int hp, int maxHp, String status, String statusId, String species,
+                        BattleTracker.@Nullable BossBars boss) {
+            this(name, level, hp, maxHp, status, statusId, species, boss, null);
         }
     }
 
@@ -198,7 +206,8 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
             Battle.Foe opponent = foeLabel == null ? null : battle.foe(foeLabel).orElse(null);
             foes.add(opponent == null ? NOBODY : creature(Names.foe(opponent), opponent.species(),
                     opponent.level(), battle.tracker().condition(Battle.FOE_SIDE, foeLabel), false,
-                    slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null));
+                    slot == 0 ? battle.tracker().boss(Battle.FOE_SIDE) : null,
+                    slot == 0 ? battle.tracker().raid() : null));
         }
 
         List<SlotView> slots = new ArrayList<>();
@@ -382,10 +391,18 @@ public record ChoiceView(UUID battleId, int rqid, int turn, boolean forceSwitch,
      */
     static Creature creature(String name, String species, int level, @Nullable Condition condition, boolean exact,
                              BattleTracker.@Nullable BossBars boss) {
+        return creature(name, species, level, condition, exact, boss, null);
+    }
+
+    /**
+     * @param raid the player's raid when the creature is a raid boss, null otherwise
+     */
+    static Creature creature(String name, String species, int level, @Nullable Condition condition, boolean exact,
+                             BattleTracker.@Nullable BossBars boss, BattleTracker.@Nullable RaidStatus raid) {
         if (condition == null)
-            return new Creature(name, level, 0, 0, "", "", species, boss);
+            return new Creature(name, level, 0, 0, "", "", species, boss, raid);
         return new Creature(name, level, exact ? condition.hp() : condition.percent(),
-                exact ? condition.maxHp() : 100, status(condition), statusId(condition), species, boss);
+                exact ? condition.maxHp() : 100, status(condition), statusId(condition), species, boss, raid);
     }
 
     private static String typeId(String type) {
