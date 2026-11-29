@@ -18,6 +18,8 @@ public record PokeBattleConfiguration(Settings settings, Start start, Battle bat
                                       @Nullable Arena arena, Rewards rewards, Dialog dialog, Stage stage,
                                       @Nullable Creatures creatures, @Nullable Hud hud, @Nullable Staging staging) {
 
+    private static final Duration DEFAULT_FORFEIT_GRACE = Duration.ofSeconds(5);
+
     private static final Duration DEFAULT_CHECK_INTERVAL = Duration.ofSeconds(2);
     private static final Duration DEFAULT_SETTLE_LEASE = Duration.ofSeconds(20);
     private static final int DEFAULT_SETTLE_ATTEMPTS = 3;
@@ -131,9 +133,22 @@ public record PokeBattleConfiguration(Settings settings, Start start, Battle bat
      * @param lockTtl          per-player lock, refreshed on every request
      * @param disconnectGrace  time a player may be away before the battle is lost
      * @param endTimeout       time a worker has to confirm a stop before the players are released anyway
+     * @param forfeitGrace     with the {@code FORFEIT} disconnection policy, how long a player may be away (a server
+     *                         switch takes the battle along meanwhile) before the battle is lost; null for 5 s
      */
     @ConfigSerializable
-    public record Battle(int turnTimerSeconds, Duration lockTtl, Duration disconnectGrace, Duration endTimeout) {
+    public record Battle(int turnTimerSeconds, Duration lockTtl, Duration disconnectGrace, Duration endTimeout,
+                         @Nullable Duration forfeitGrace) {
+
+        public Battle(int turnTimerSeconds, Duration lockTtl, Duration disconnectGrace, Duration endTimeout) {
+            this(turnTimerSeconds, lockTtl, disconnectGrace, endTimeout, null);
+        }
+
+        public Duration forfeitGraceOrDefault() {
+            return this.forfeitGrace == null || this.forfeitGrace.isNegative()
+                    ? DEFAULT_FORFEIT_GRACE
+                    : this.forfeitGrace;
+        }
     }
 
     /**

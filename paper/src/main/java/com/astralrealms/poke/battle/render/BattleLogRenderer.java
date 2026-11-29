@@ -82,8 +82,11 @@ public class BattleLogRenderer {
                     ? PokeBattleMessages.LOG_RUN_ESCAPED
                     : PokeBattleMessages.LOG_RUN_FAILED).component()
                     : null;
-            case "polaris-item" -> PokeBattleMessages.LOG_ITEM.component(this.creature(line.arg(0))
-                    .registerDirect("item", this.item(line.arg(1))));
+            case "polaris-item" -> (this.ownSide(line.arg(0)) ? PokeBattleMessages.LOG_ITEM : PokeBattleMessages.LOG_ITEM_FOE)
+                    .component(this.creature(line.arg(0)).registerDirect("item", this.item(line.arg(1))));
+            // |-mega|p1a: 1|<species>|<stone>: the stone by its display name, its id is the engine's
+            case "-mega" -> PokeBattleMessages.LOG_MEGA.component(this.creature(line.arg(0))
+                    .registerDirect("item", this.item(ProtocolLine.toId(line.arg(2)))));
             case "polaris-timer" -> line.arg(0).equals(Battle.PLAYER_SIDE)
                     ? PokeBattleMessages.LOG_TIMER.component()
                     : null;

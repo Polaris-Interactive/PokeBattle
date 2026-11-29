@@ -21,18 +21,24 @@ import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import com.astralrealms.core.packet.Packet;
 import com.astralrealms.core.placeholder.container.PlaceholderContainer;
 import com.astralrealms.poke.battle.PokeBattle;
+import com.astralrealms.poke.battle.PokeBattleAnalytics;
 import com.astralrealms.poke.battle.api.event.BattleEndEvent;
 import com.astralrealms.poke.battle.api.event.BattleResumeEvent;
 import com.astralrealms.poke.battle.api.event.BattleStartEvent;
+import com.astralrealms.poke.battle.api.event.MegaEvolvePreEvent;
+import com.astralrealms.poke.battle.api.event.MegaEvolvedEvent;
+import com.astralrealms.poke.battle.api.model.AiBagItem;
 import com.astralrealms.poke.battle.api.model.BattleOutcome;
 import com.astralrealms.poke.battle.api.model.BattleRequest;
 import com.astralrealms.poke.battle.api.model.BattleRules;
 import com.astralrealms.poke.battle.api.model.BattleStartResult;
+import com.astralrealms.poke.battle.api.model.DisconnectPolicy;
 import com.astralrealms.poke.battle.api.model.TrainerOpponent;
 import com.astralrealms.poke.battle.api.service.BattleService;
 import com.astralrealms.poke.battle.configuration.PokeBattleConfiguration;
@@ -43,6 +49,7 @@ import com.astralrealms.poke.battle.model.BattleTracker;
 import com.astralrealms.poke.battle.model.Names;
 import com.astralrealms.poke.battle.model.RewardCalculator;
 import com.astralrealms.poke.battle.network.BattleTransport;
+import com.astralrealms.poke.battle.network.packet.BattleBagItem;
 import com.astralrealms.poke.battle.network.packet.BattleChoiceErrorPacket;
 import com.astralrealms.poke.battle.network.packet.BattleEndedPacket;
 import com.astralrealms.poke.battle.network.packet.BattleMemberState;
@@ -54,6 +61,7 @@ import com.astralrealms.poke.battle.network.packet.BattleTeamState;
 import com.astralrealms.poke.battle.network.packet.BattleUpdatePacket;
 import com.astralrealms.poke.battle.protocol.ChoiceRequest;
 import com.astralrealms.poke.battle.protocol.Condition;
+import com.astralrealms.poke.battle.protocol.PokemonRef;
 import com.astralrealms.poke.battle.protocol.ProtocolLine;
 import com.astralrealms.poke.battle.protocol.SlotChoices;
 import com.astralrealms.poke.battle.render.BattleLogRenderer;
@@ -68,6 +76,7 @@ import com.astralrealms.poke.core.PokeCoreAPI;
 import com.astralrealms.poke.core.api.model.CaptureAttempt;
 import com.astralrealms.poke.core.api.model.CreationOptions;
 import com.astralrealms.poke.core.api.model.CreationResult;
+import com.astralrealms.poke.core.api.pokedex.SeenSource;
 import com.astralrealms.poke.core.mechanics.PokemonStats;
 import com.astralrealms.poke.core.mechanics.StatCalculator;
 import com.astralrealms.poke.core.mechanics.capture.BallDefinition;
@@ -123,6 +132,7 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
     private static final String WILD_SIDE_NAME = "wild";
     private static final String WILD_AI = "wild";
     private static final String RUN = "run";
+    private static final String MEGA = "mega";
     /** First line of a worker update carrying the whole battle again (see the worker's RESYNC_LINE). */
     private static final String RESYNC_LINE = "|polaris-resync|";
 
@@ -204,9 +214,15 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                         trainerName(trainer.name()), rules.experienceMultiplier(), request.tag(),
                         standIns == null ? null : true);
             }
+            // Mega Evolution: the battle allows it, and the player carries the Mega Ring (read now when on their thread)
+            boolean mega = playerMega(rules, Bukkit.isOwnedByCurrentRegion(player)
+                    ? this.plugin.megaRings().owns(player)
+                    : this.plugin.megaRings().cached(playerId));
+            options = options.with(mega, rules.disconnect());
             battle = new Battle(battleId, request.format(), playerId, allies, foes, options);
+            List<BattleBagItem> foeBag = trainer == null ? List.of() : this.aiBag(battle, trainer);
             packet = this.startPacket(battle, player.getName(), registry, foeSets,
-                    trainer == null ? WILD_AI : trainer.ai());
+                    trainer == null ? WILD_AI : trainer.ai(), rules.mega() && trainer != null, foeBag);
         } catch (IllegalArgumentException e) {
             this.plugin.getSLF4JLogger().error("Battle {} for {} cannot be built", battleId, player.getName(), e);
             return CompletableFuture.completedFuture(BattleStartResult.ERROR);
@@ -298,11 +314,46 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
     }
 
     /**
+     * An NPC trainer's bag as the worker gets it: each item's engine id, count and the battle effects its blueprint
+     * fixes. An item with no battle effect, or that no supplier builds, is left out with a warning. The names the log
+     * shows for them are kept on the battle.
+     */
+    private List<BattleBagItem> aiBag(Battle battle, TrainerOpponent trainer) {
+        List<BattleBagItem> bag = new ArrayList<>();
+        for (AiBagItem item : trainer.bag()) {
+            ItemStack stack = PokeCoreAPI.get().items().stack(null, item.item(), 1).orElse(null);
+            List<com.astralrealms.poke.core.mechanics.item.ItemEffect> effects = stack == null
+                    ? List.of()
+                    : BattleBag.battleEffects(PokeCoreAPI.get().items().fixedEffects(stack));
+            if (effects.isEmpty()) {
+                this.plugin.getSLF4JLogger().warn("Battle {}: {}'s bag item {} {}, left out", battle.id(),
+                        trainer.name(), item.item(), stack == null ? "has no item stack" : "has no battle effect");
+                continue;
+            }
+            String engineId = ItemKeys.showdownId(item.item());
+            battle.itemNames().put(engineId, stack.effectiveName());
+            bag.add(new BattleBagItem(engineId, item.count(), BattleBag.encode(effects)));
+        }
+        return bag;
+    }
+
+    /**
+     * Whether the player's side may Mega Evolve in a battle with these rules: the battle allows it and they carry the
+     * Mega Ring. The opponent (an AI) only needs the battle to allow it; the format must allow it for both (worker).
+     */
+    static boolean playerMega(BattleRules rules, boolean ownsRing) {
+        return rules.mega() && ownsRing;
+    }
+
+    /**
      * @param foeSets the opponent's team, in label order
      * @param foeAi   the AI that plays it
+     * @param foeMega whether the opponent may Mega Evolve
+     * @param foeBag  the opponent's bag, empty for none
      */
     private BattleStartPacket startPacket(Battle battle, String playerName, SpeciesRegistry registry,
-                                          List<PackedSet> foeSets, String foeAi) {
+                                          List<PackedSet> foeSets, String foeAi, boolean foeMega,
+                                          List<BattleBagItem> foeBag) {
         List<PackedSet> sets = new ArrayList<>();
         List<BattleMemberState> states = new ArrayList<>();
         for (Battle.Ally ally : battle.allies()) {
@@ -319,8 +370,10 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         }
         String foeName = battle.options().trainer() != null ? battle.options().trainer() : WILD_SIDE_NAME;
         List<BattleSide> sides = List.of(
-                new BattleSide(Battle.PLAYER_SIDE, playerName, battle.playerId(), PackedTeam.pack(sets), "", states),
-                new BattleSide(Battle.FOE_SIDE, foeName, null, PackedTeam.pack(foeSets), foeAi, List.of()));
+                new BattleSide(Battle.PLAYER_SIDE, playerName, battle.playerId(), PackedTeam.pack(sets), "", states,
+                        battle.options().megaAllowed(), List.of()),
+                new BattleSide(Battle.FOE_SIDE, foeName, null, PackedTeam.pack(foeSets), foeAi, List.of(), foeMega,
+                        foeBag));
         return new BattleStartPacket(battle.id(), this.shardId, battle.format(), "", sides,
                 this.plugin.configuration().battle().turnTimerSeconds(), battle.options().bag(),
                 battle.options().capture());
@@ -339,23 +392,41 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return BattleStartResult.REFUSED;
         }
 
-        String abortReason;
+        Battle.PendingEnd pendingEnd;
         synchronized (battle) {
             battle.workerId(reply.workerId());
             if (battle.state() == Battle.State.REQUESTED)
                 battle.state(Battle.State.RUNNING);
-            abortReason = battle.abortReason();
+            pendingEnd = battle.pendingEnd();
+            battle.pendingEnd(null);
             this.showField(battle);
             // A request that came before the reply could not be answered yet
             this.openDialog(battle);
         }
         this.plugin.debug("Battle {} for {} runs on worker {}", battle.id(), player.getName(), reply.workerId());
-        if (abortReason != null)
-            this.abort(battle.id(), abortReason);
+        if (pendingEnd != null)
+            this.stop(battle.id(), pendingEnd.result(), pendingEnd.reason());
         PokeBattleMessages.REOPEN_HINT.message(player);
         Bukkit.getPluginManager().callEvent(new BattleStartEvent(battle.id(), player, battle.format(),
                 battle.options().tag()));
+        this.markOpponentsSeen(battle);
         return BattleStartResult.STARTED;
+    }
+
+    /**
+     * Records every creature of the opponent's side as seen in the player's Pokédex (Pokédex GDD: "Vu : rencontré en
+     * combat"). PokeCore fires its seen event and analytics the first time only, so a replayed start does no harm.
+     */
+    private void markOpponentsSeen(Battle battle) {
+        for (Battle.Foe foe : battle.foes())
+            PokeCoreAPI.get()
+                    .pokedex()
+                    .markSeen(battle.playerId(), foe.species(), foe.form(), SeenSource.BATTLE)
+                    .exceptionally(throwable -> {
+                        this.plugin.getSLF4JLogger().warn("Could not mark {} as seen for {} (battle {})",
+                                foe.species(), battle.playerId(), battle.id(), throwable);
+                        return null;
+                    });
     }
 
     // ---- Queries ----
@@ -500,6 +571,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             if (line == null)
                 continue;
             battle.tracker().accept(line);
+            if (line.type().equals("-mega"))
+                this.megaEvolved(battle, line);
             if (player == null)
                 continue;
             Component rendered = renderer.render(line);
@@ -516,6 +589,35 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         if (!log.isEmpty() || beats.isEmpty())
             beats.add(new BattleBeat(null, null, FieldView.of(battle), log));
         this.withUi(battle.playerId(), (ui, viewer) -> beats.forEach(beat -> ui.update(viewer, beat)));
+    }
+
+    /**
+     * {@code |-mega|<creature>|<species>|<stone>}: {@link MegaEvolvedEvent} and {@code battle_mega_used}, once per
+     * Mega Evolution as the battle shows it (a resync does not fire them again). Under the battle's monitor.
+     */
+    private void megaEvolved(Battle battle, ProtocolLine line) {
+        PokemonRef ref = PokemonRef.parse(line.arg(0));
+        if (ref == null)
+            return;
+        boolean ally = ref.side().equals(Battle.PLAYER_SIDE);
+        Battle.Ally member = ally ? battle.ally(ref.label()).orElse(null) : null;
+        String species = ally
+                ? member == null ? ProtocolLine.toId(line.arg(1)) : member.pokemon().species()
+                : battle.foe(ref.label()).map(Battle.Foe::species).orElse(ProtocolLine.toId(line.arg(1)));
+        String forme = battle.tracker().forme(ref.side(), ref.label());
+        String stone = ProtocolLine.toId(line.arg(2));
+        int turn = battle.tracker().turn();
+        Bukkit.getPluginManager().callEvent(new MegaEvolvedEvent(battle.id(), battle.playerId(), battle.format(), ally,
+                member == null ? null : member.pokemon().id(), species, forme == null ? "" : forme, stone, turn,
+                battle.options().tag()));
+        PokeCoreAPI.get().analytics().track(PokeBattleAnalytics.BATTLE_MEGA_USED, battle.playerId(), Map.of(
+                "battle_id", battle.id(),
+                "format", battle.format(),
+                "mega_side", ally ? "player" : "opponent",
+                "species", species,
+                "mega_forme", forme == null ? "" : forme,
+                "stone", stone,
+                "turn", turn));
     }
 
     /**
@@ -726,8 +828,15 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             ChoiceRequest request = this.answerable(player, battle, rqid);
             if (request == null)
                 return;
-            if (!legal(request, choice) || (choice.equals(RUN) && !battle.options().flee())) {
+            boolean mega = choice.endsWith(" " + MEGA);
+            if (!legal(request, choice) || (choice.equals(RUN) && !battle.options().flee())
+                || (mega && !battle.options().megaAllowed())) {
                 PokeBattleMessages.CHOICE_UNAVAILABLE.message(player);
+                this.openDialog(battle);
+                return;
+            }
+            if (mega && !this.megaAllowedByPlugins(player, battle, request, choice)) {
+                PokeBattleMessages.MEGA_REFUSED.message(player);
                 this.openDialog(battle);
                 return;
             }
@@ -735,6 +844,20 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             workerId = battle.workerId();
         }
         this.send(player, battle, workerId, rqid, choice);
+    }
+
+    /**
+     * {@link MegaEvolvePreEvent} for the creature on the field: false when a listener cancelled it. Under the battle's
+     * monitor, on the player's thread.
+     */
+    private boolean megaAllowedByPlugins(Player player, Battle battle, ChoiceRequest request, String choice) {
+        Battle.Ally ally = request.active().flatMap(active -> battle.ally(active.label())).orElse(null);
+        if (ally == null)
+            return true;
+        MegaEvolvePreEvent event = new MegaEvolvePreEvent(player, battle.id(), ally.pokemon().id(),
+                ally.pokemon().species(), choice);
+        Bukkit.getPluginManager().callEvent(event);
+        return !event.isCancelled();
     }
 
     /**
@@ -962,6 +1085,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         if (choice.equals(RUN))
             return request.canAct();
         String[] parts = choice.split(" ");
+        // Mega Evolution with this turn's move, when the request offers it
+        if (parts.length == 3 && parts[0].equals("move") && parts[2].equals(MEGA)) {
+            try {
+                return request.canMegaEvolve(Integer.parseInt(parts[1]));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
         if (parts.length != 2)
             return false;
         int index;
@@ -981,6 +1112,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
 
     @Override
     public boolean abort(UUID battleId, String reason) {
+        return this.stop(battleId, "aborted", reason);
+    }
+
+    /**
+     * Asks the worker to end a battle: {@code aborted} (no winner, no rewards) or a side's win ({@code p2}: the player
+     * forfeits, the loss is settled as any other). A worker that never confirms releases the player as aborted.
+     */
+    private boolean stop(UUID battleId, String result, String reason) {
         Battle battle = this.battles.get(battleId);
         if (battle == null)
             return false;
@@ -990,13 +1129,14 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 return true;
             workerId = battle.workerId();
             if (workerId == null) {
-                // Not taken by a worker yet: stopped as soon as one replies
-                battle.abortReason(reason);
+                // Not taken by a worker yet: stopped as soon as one replies, with the same result (a forfeit stays a
+                // loss)
+                battle.pendingEnd(new Battle.PendingEnd(result, reason));
                 return true;
             }
         }
 
-        this.transport.end(workerId, battleId, "aborted", reason).exceptionally(throwable -> {
+        this.transport.end(workerId, battleId, result, reason).exceptionally(throwable -> {
             this.plugin.getSLF4JLogger().warn("Battle {}: stop request failed", battleId, throwable);
             return null;
         });
@@ -1539,18 +1679,19 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             return;
         }
         if (reply.accepted()) {
-            String abortReason;
+            Battle.PendingEnd pendingEnd;
             synchronized (battle) {
                 battle.workerId(reply.workerId());
                 battle.recovering(false);
-                abortReason = battle.abortReason();
+                pendingEnd = battle.pendingEnd();
+                battle.pendingEnd(null);
             }
             this.plugin.getSLF4JLogger().info("Battle {} recovered on worker {}", battle.id(), reply.workerId());
             Player player = Bukkit.getPlayer(battle.playerId());
             if (player != null)
                 PokeBattleMessages.BATTLE_RESUMED.message(player);
-            if (abortReason != null)
-                this.abort(battle.id(), abortReason);
+            if (pendingEnd != null)
+                this.stop(battle.id(), pendingEnd.result(), pendingEnd.reason());
             return;
         }
         switch (reply.reason()) {
@@ -1622,14 +1763,32 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         Battle battle = battleId == null ? null : this.battles.get(battleId);
         if (battle == null)
             return;
-        Duration grace = this.plugin.configuration().battle().disconnectGrace();
+        // A stopping server kicks everyone: its battles go on and are replayed when the players come back, whatever
+        // the policy (a restart never forfeits)
+        if (Bukkit.isStopping() || !this.plugin.isEnabled())
+            return;
+        boolean forfeit = battle.options().disconnectPolicy() == DisconnectPolicy.FORFEIT;
+        Duration grace = forfeit
+                ? this.plugin.configuration().battle().forfeitGraceOrDefault()
+                : this.plugin.configuration().battle().disconnectGrace();
         synchronized (battle) {
             this.cancelDisconnect(battle);
+            // Read twice before giving up: a failed read is never taken as "still here", so a Redis blip during a
+            // server switch never turns into a forfeit (it ends the battle with no winner instead)
             battle.disconnectTask(Bukkit.getAsyncScheduler().runDelayed(this.plugin, _ -> this.records.state(battleId)
-                    .exceptionally(_ -> new BattleRecords.State(BattleRecords.Status.MISSING, null, null))
+                    .exceptionallyCompose(_ -> this.records.state(battleId))
+                    .exceptionally(throwable -> {
+                        this.plugin.getSLF4JLogger().warn("Battle {}: could not read where it runs after its player "
+                                                          + "left, ending it with no winner", battleId, throwable);
+                        return null;
+                    })
                     .thenAccept(state -> {
-                        if (state.shardId() != null && !state.shardId().equals(this.shardId))
+                        if (state == null)
+                            this.abort(battleId, "disconnected");
+                        else if (state.shardId() != null && !state.shardId().equals(this.shardId))
                             this.letGo(battle);
+                        else if (forfeit)
+                            this.stop(battleId, Battle.FOE_SIDE, "disconnected");
                         else
                             this.abort(battleId, "disconnected");
                     }), grace.toMillis(), TimeUnit.MILLISECONDS));

@@ -26,7 +26,8 @@ import net.kyori.adventure.text.event.ClickCallback;
  * The battle choice dialog (Java players), built in code: its buttons change every turn, which AstralCore's YAML
  * dialogs cannot express. Every text is a {@code messages.yml} entry. Bedrock forms come with the presentation step.
  * <p>
- * Moves, then the team, the balls and the bag (each a sub-dialog with a way back), and fleeing. In doubles, each
+ * Moves (with a Mega Evolution toggle when the battle offers it), then the team, the balls and the bag (each a
+ * sub-dialog with a way back), and fleeing. In doubles, each
  * creature of the player's is chosen for in turn (a move that needs a target asks where to aim it), with a way back
  * to the creature before; the battle sends every choice at once.
  * <p>
@@ -62,7 +63,7 @@ public class ChoiceDialogs {
      * Must run on the player's thread.
      */
     public void open(Player player, ChoiceView view) {
-        player.showDialog(view.forceSwitch() ? this.team(view, false) : this.main(view));
+        player.showDialog(view.forceSwitch() ? this.team(view, false) : this.main(view, false));
     }
 
     /**
@@ -75,12 +76,12 @@ public class ChoiceDialogs {
     }
 
     /**
-     * A move: sent, or first aimed when it needs a target (doubles).
+     * A move: sent (with Mega Evolution when the toggle is on), or first aimed when it needs a target (doubles).
      */
-    private void move(Player player, ChoiceView view, ChoiceView.Move move) {
+    private void move(Player player, ChoiceView view, ChoiceView.Move move, boolean mega) {
         List<ChoiceView.Target> targets = view.targets(move);
         if (targets.isEmpty()) {
-            this.handler.choose(player, view, "move " + move.index());
+            this.handler.choose(player, view, "move " + move.index() + (mega && view.actions().mega() ? " mega" : ""));
             return;
         }
         List<ActionButton> buttons = new ArrayList<>();
@@ -92,10 +93,18 @@ public class ChoiceDialogs {
                     clicker -> this.handler.choose(clicker, view, "move " + move.index() + " " + target.location())));
         }
         player.showDialog(this.list(PokeBattleMessages.AIM_TITLE.component(new PlaceholderContainer()
-                .registerDirect("move", move.name())), view, buttons, clicker -> clicker.showDialog(this.main(view))));
+                .registerDirect("move", move.name())), view, buttons, clicker -> clicker.showDialog(this.main(view,
+                false))));
     }
 
     private Dialog main(ChoiceView view) {
+        return this.main(view, false);
+    }
+
+    /**
+     * @param mega whether the Mega Evolution toggle is on: the move clicked next goes with it
+     */
+    private Dialog main(ChoiceView view, boolean mega) {
         List<ActionButton> buttons = new ArrayList<>();
         for (ChoiceView.Move move : view.moves()) {
             PlaceholderContainer placeholders = new PlaceholderContainer()
@@ -109,8 +118,11 @@ public class ChoiceDialogs {
             Component label = (move.disabled() ? PokeBattleMessages.MOVE_BUTTON_DISABLED : PokeBattleMessages.MOVE_BUTTON)
                     .component(placeholders);
             buttons.add(this.button(label, PokeBattleMessages.MOVE_TOOLTIP.component(placeholders),
-                    player -> this.move(player, view, move)));
+                    player -> this.move(player, view, move, mega)));
         }
+        if (view.actions().mega())
+            buttons.add(this.button((mega ? PokeBattleMessages.MEGA_BUTTON_ARMED : PokeBattleMessages.MEGA_BUTTON)
+                    .component(), null, player -> player.showDialog(this.main(view, !mega))));
         if (!view.switchable().isEmpty() && !view.trapped())
             buttons.add(this.button(PokeBattleMessages.TEAM_BUTTON.component(), null,
                     player -> player.showDialog(this.team(view, true))));

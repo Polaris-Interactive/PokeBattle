@@ -44,8 +44,16 @@ or a local `mvn install`).
    `LOST`, `TIE`, `FLED`, `ABORTED`).
    The event carries the request's `tag` (also on `BattleStartEvent`), kept in the Redis context so it is right on
    whichever server ends the battle.
-5. A player who leaves has `battle.disconnect-grace` to come back to this server, then the battle is aborted (no
-   rewards, condition kept). An abort the worker never confirms releases the player after `battle.end-timeout`.
+5. A player who leaves: with the request's disconnection policy `HOLD` (the default, `BattleRules.disconnect`), they
+   have `battle.disconnect-grace` to come back to this server, then the battle is aborted (no rewards, condition
+   kept). With `FORFEIT` (Battle Tower), after `battle.forfeit-grace` (5 s) the battle ends as a **loss** for them
+   (the worker gets `BattleEndPacket(result = p2)`, the loss is settled like any other). Either way a server switch
+   takes the battle along meanwhile, and a stopping server forfeits nothing: its battles are replayed when the players
+   come back (recovery). An abort or forfeit the worker never confirms releases the player (as aborted) after
+   `battle.end-timeout`. A forfeit asked while no worker has the battle yet (still starting, or recovering) is sent
+   as a forfeit once one replies (`Battle.pendingEnd`). Where the battle runs is read twice from Redis; when both
+   reads fail it ends with no winner (aborted), never as a forfeit, so a Redis blip during a server switch costs
+   nothing.
 
 ## Trainer battles
 
@@ -53,15 +61,91 @@ or a local `mvn install`).
 `team` is 1 to 6 PokeCore `TrainerMember`s (species and form ids, level, optional moves, ability, item global key, nature,
 IVs, EVs, gender, shininess, nickname). At the start PokeCore checks the team (`CreationService.validate`, refused as
 `ERROR` with the problems logged) and rolls what it leaves out once (`CreationService.complete`). The opponent side
-is sent with the trainer's name and `ai` (`trainer`, `gym`), with no condition (a fresh team).
+is sent with the trainer's name and `ai` (a worker AI profile: `trainer`, `gym`, `champion`, `league`), with no
+condition (a fresh team), and its bag (below).
 
 - `BattleRules` (`WILD`, `TRAINER`, `GYM`): bag, capture and flee for the player (a trainer's creature is never
   caught), and an experience multiplier on top of `rewards.experience-multiplier` (1.5 for trainers and gyms).
+  `GYM` allows the bag (GDD v2 Arènes: "Objets du sac autorisés", gyms and the League alike), like the
+  `polarisgym` format; no capture, no flee.
 - Formats `polaristrainer` and `polarisgym` (`BattleRequest.TRAINER_FORMAT`, `GYM_FORMAT`) are the worker's.
 - The log names the trainer (`log-trainer-challenge`, `log-trainer-sends`, `foe-name-trainer`) and so do the end
   messages (`battle-won-trainer`, `battle-lost-trainer`). The stage shows the trainer's active creature and changes it
   on every switch. Prize money, badges, level caps and the NPC itself belong to the caller (PokeTrainers), through
   the tag on `BattleEndEvent`.
+
+## Mega Evolution
+
+Once per battle, as the games allow it, where all of these hold:
+- the **format** allows it (worker `formats.json`, `polaris.mega`: `polaristrainer`, `polarisgym`, `polaristower`,
+  `polaristowerdoubles`; never `polariswild`);
+- the **request** allows it: `BattleRules.mega` (`rules.withMega(true)`, `request.withMega(true)`, `request.allowMega()`),
+  off in `WILD`, `TRAINER` and `GYM` (callers opt in);
+- the player carries the **Mega Ring**: the item whose AstralCore global key is `mega.yml` `ring-item` (empty by default:
+  nobody can) in their inventory, read when the battle starts;
+- the creature on the field **holds its Mega Stone** (its held item, whose Showdown id the engine knows).
+
+The start packet then marks the player's side `mega`; an AI opponent's side is `mega` whenever the request allows it
+(its creatures only Mega Evolve with a stone content gave them, and only with a profile that does:
+`league`). The worker offers it in the request (`canMegaEvo`), so the choice UI shows a **Méga-Évolution** toggle
+with the moves (dialog `mega-button` / `mega-button-armed`, HUD `hud-mega-button` / `hud-mega-button-armed`) only on
+turns it can be used: on, the next move is sent as `move N mega` (singles; doubles have no toggle yet). The log shows
+`log-mega`.
+
+- **Events:** `MegaEvolvePreEvent` (cancellable, the player's thread, before `move N mega` leaves: cancelled, the
+  choice is refused with `mega-refused`), `MegaEvolvedEvent` (after the worker's `-mega` line, the player's creature or
+  the opponent's: species, Mega forme id, stone id, turn, tag; not fired again by a resync).
+- **Progression fact `mega.ring`**: 1 when the player carries the ring, 0 when not, empty before their inventory was
+  read (`[poke-fact] mega.ring >= 1`, `%pokecore_fact:mega.ring%`). Refreshed on join, pick-up, drop, closed
+  inventory, every `mega.yml` `refresh-interval` (30 s) and at every battle start.
+- **Display:** the creature keeps its base species' name, model and card (the species bundle has no Mega formes yet);
+  the battle tracker records the forme (`BattleTracker.forme`) for when it does. What `poke-species-builder` must add:
+  Showdown's Mega formes (`<species>-Mega`, `-Mega-X`, `-Mega-Y`) as PokeCore variants of the base species (types,
+  base stats, ability, weight), their names (`species.<id>` form names) and models, mapped from the engine's forme id
+  (`charizardmegax` style, `detailschange`).
+- Nothing is written: the creature is its base forme again after the battle.
+
+## Trainer AI profiles and bags
+
+`TrainerOpponent(name, team, ai, bag)`: `ai` is a profile id of the worker's `config/ai-profiles.json` (`trainer`, the
+default when null; `champion`, `league`; `gym`), `bag` a list of `AiBagItem(item global key, count)`. At the start
+each bag item's battle effects are read from its blueprint (as for the player's bag; an item with none is left out
+with a warning) and sent as `BattleSide.bag` (engine id, count, effects). The AI uses them through the same `item`
+choice (`log-item-foe`), by its profile's item rules; the format must allow the bag (`polaristrainer`, `polarisgym`).
+
+## API
+
+- `PokeBattleAPI.get().battles()`: `start(BattleRequest)`, `battleOf`, `inBattle`, `abort`.
+- `BattleRequest` (`wild`, `trainer`, `withMega`, `withDisconnect`, `withRules`, `at`, `withSpots`, `withTag`,
+  `withLead`, `withStandIns`; `allowMega()`, `disconnectPolicy()`), `BattleRules(bag, capture, flee,
+  experienceMultiplier, mega, disconnect)` (`withMega`, `withDisconnect`), `DisconnectPolicy` (`HOLD`, `FORFEIT`),
+  `TrainerOpponent(name, team, ai, bag)` (`DEFAULT_AI`, `withAi`, `withBag`), `AiBagItem(item, count)`.
+- Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent`, `MegaEvolvePreEvent`, `MegaEvolvedEvent`.
+- Pokédex: once a worker has taken a battle, every creature of the opponent's side (the wild creature, or the
+  trainer's whole team) is marked as seen in the player's Pokédex through PokeCore's
+  `PokedexService.markSeen(player, species, form, SeenSource.BATTLE)` (first time only for its event and analytics).
+
+## Analytics
+
+Through PokeCore's `PokeAnalytics` (`PokeBattleAnalytics`, declared at enable; PokeCore's `analytics.*` switches):
+
+| Event | v | Properties |
+|---|---|---|
+| `battle_mega_used` | 1 | `battle_id`, `format`, `mega_side` (`player`, `opponent`), `species`, `mega_forme`, `stone`, `turn` |
+
+## Configuration (v2 keys)
+
+| Key | Default | |
+|---|---|---|
+| `battle.forfeit-grace` | `5s` | `FORFEIT` battles: time away before the loss |
+| `mega.yml` `ring-item` | `""` | the Mega Ring's global key; empty: nobody can Mega Evolve (poke-content sets it) |
+| `mega.yml` `refresh-interval` | `30s` | inventory re-check for the ring |
+
+Mega Evolution has its own file, `mega.yml`, loaded **with merged defaults** (`loadConfigurationWithDefaults`): the
+deployed file (`poke-content/config/PokeBattle/mega.yml`) only holds what differs, the ring's key. A `mega:` section
+left in an older `config.yml` is ignored. PokeBattle's `config.yml` itself is still loaded without merged defaults
+(sections whose absence means off): a deployed copy written before `battle.forfeit-grace` reads it at its default
+(`forfeitGraceOrDefault`).
 
 ## Recovery and re-attach
 

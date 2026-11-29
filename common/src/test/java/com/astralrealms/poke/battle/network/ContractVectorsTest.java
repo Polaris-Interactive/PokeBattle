@@ -17,6 +17,7 @@ import com.astralrealms.core.packet.Packet;
 import com.astralrealms.core.packet.io.PacketDeserializer;
 import com.astralrealms.core.packet.io.PacketSerializer;
 import com.astralrealms.poke.battle.network.packet.BattleAttachPacket;
+import com.astralrealms.poke.battle.network.packet.BattleBagItem;
 import com.astralrealms.poke.battle.network.packet.BattleRecoverPacket;
 import com.astralrealms.poke.battle.network.packet.BattleChoiceErrorPacket;
 import com.astralrealms.poke.battle.network.packet.BattleChoicePacket;
@@ -119,8 +120,17 @@ class ContractVectorsTest {
         for (JsonNode side : nodes)
             sides.add(new BattleSide(side.get("slot").asText(), side.get("name").asText(),
                     side.get("playerId").isNull() ? null : UUID.fromString(side.get("playerId").asText()),
-                    side.get("team").asText(), side.get("ai").asText(), this.members(side.get("state"))));
+                    side.get("team").asText(), side.get("ai").asText(), this.members(side.get("state")),
+                    side.path("mega").asBoolean(false), this.bag(side.path("bag"))));
         return sides;
+    }
+
+    private List<BattleBagItem> bag(JsonNode nodes) {
+        List<BattleBagItem> bag = new ArrayList<>();
+        for (JsonNode item : nodes)
+            bag.add(new BattleBagItem(item.get("item").asText(), item.get("count").asInt(),
+                    item.get("effects").asText()));
+        return bag;
     }
 
     private List<BattleTeamState> teams(JsonNode nodes) {

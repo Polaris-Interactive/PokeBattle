@@ -221,4 +221,34 @@ class BattleContextTest {
         assertThat(spots.allyPartner()).isNull();
         assertThat(spots.foePartner()).isNull();
     }
+
+    @Test
+    void keepsMegaAndTheDisconnectionPolicy() {
+        BattleContext context = new BattleContext(UUID.randomUUID(), "polaristower", UUID.randomUUID(),
+                List.of(UUID.randomUUID()), List.of(Battle.Foe.of("1", TrainerMember.of("othermon", null, 14))),
+                new Battle.Options(false, false, false, null, Set.of(), "tower", "Pierre", 1.0, "tag", null)
+                        .with(true, com.astralrealms.poke.battle.api.model.DisconnectPolicy.FORFEIT));
+
+        BattleContext read = BattleContext.fromJson(context.toJson());
+
+        assertThat(read).isEqualTo(context);
+        assertThat(read.options().megaAllowed()).isTrue();
+        assertThat(read.options().disconnectPolicy())
+                .isEqualTo(com.astralrealms.poke.battle.api.model.DisconnectPolicy.FORFEIT);
+    }
+
+    @Test
+    void aContextWrittenBeforeMegaHoldsAndHasNoMega() {
+        BattleContext old = new BattleContext(UUID.randomUUID(), "polaristrainer", UUID.randomUUID(),
+                List.of(UUID.randomUUID()), List.of(Battle.Foe.of("1", TrainerMember.of("othermon", null, 14))),
+                new Battle.Options(false, true, false, null, Set.of(), "world"));
+        // What an older shard wrote: no mega nor disconnect keys at all
+        String json = old.toJson();
+        assertThat(json).doesNotContain("mega").doesNotContain("disconnect");
+
+        BattleContext read = BattleContext.fromJson(json);
+        assertThat(read.options().megaAllowed()).isFalse();
+        assertThat(read.options().disconnectPolicy())
+                .isEqualTo(com.astralrealms.poke.battle.api.model.DisconnectPolicy.HOLD);
+    }
 }

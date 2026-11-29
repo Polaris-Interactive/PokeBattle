@@ -21,6 +21,10 @@ battle:
   disconnect-grace: 60s
   # After asking a worker to stop a battle, how long to wait for its end before releasing the players anyway.
   end-timeout: 15s
+  # Battles whose request uses the FORFEIT disconnection policy (BattleRules.disconnect, e.g. the Battle Tower): a
+  # player away for longer than this loses the battle. A server switch takes the battle along meanwhile, and a server
+  # restart never forfeits (the battle is replayed when the player comes back). HOLD battles use disconnect-grace.
+  forfeit-grace: 5s
 
 arena:
   # Battles in arenas (PolarisInstances instances on instance servers). The arena template's spawn point the battle is
@@ -54,6 +58,8 @@ rewards:
 dialog:
   # Move buttons per row in the choice dialog.
   move-columns: 2
+
+# Mega Evolution (the Mega Ring) lives in mega.yml.
 
 
 # Where a battle takes place, laid in front of where the player stood when it was first shown: `forward` the way they
