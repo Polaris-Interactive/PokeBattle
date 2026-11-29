@@ -168,8 +168,18 @@ carrying a `BattleStartResult` and the player at fault, wrapped in a `Completion
   next turn, then comes back at full HP. Its `BattleEndEvent` is `WON` (victory), `LOST` (defeat) or `ABORTED`; the
   player gets `raid-won|lost|aborted`, rewards are the caller's.
 - `RaidHandle`: `raidId`, `players`, `battleOf(player)`, `tag`, `result()` (completes after `RaidEndedEvent`),
-  `abort(reason)`. `RaidService`: `find`, `raidOf(player)`, `result(raidId)` (the end kept in Redis, for a host that
-  restarted), `ownMaxHp`.
+  `abort(reason)`. `RaidService`: `find`, `raidOf(player)`, `result(raidId)`, `status(raidId)`, `ownMaxHp`.
+- **Results on any server (contract with PokeRaids):** every raid end is stored once in the raid's durable record,
+  Redis hash `pokebattle:raid:<id>:result` (`host, startedAt, players, lives, turn` from the host, `ended` = the
+  `RaidEndedPacket`, base64), kept `raid.result-ttl` (**7 days**) after the end; the worker writes it too
+  (`RAID_RESULT_TTL_SECONDS`, keep both equal). `ended` is set with `HSETNX`: **the first end stored is the raid's
+  result for good** (the worker's, or an abort stored by the host or by a server that found the raid dead), and the host
+  always ends a raid with the stored end, so `RaidEndedEvent` and every later read agree. `result(raidId)` reads it from
+  any server, the host included after a restart or a crash; empty means *running or unknown*, which
+  `status(raidId)` tells apart: `RUNNING` (worker beating, or worker dead while the host still holds its lease),
+  `ENDED`, `UNKNOWN` (never started, or older than the TTL). A **dead raid** (worker gone and host lease lapsed, or its
+  worker record gone) is stored as `ABORTED` (reason `raid lost`, damage and lives from its last recorded turn) the
+  first time any server asks: `result` never stays empty for a dead raid (`RaidRecords.verdict`, `RaidServiceImpl.resolve`).
 - **Events (host server, usually async):** `RaidStartPreEvent` (cancellable: `REFUSED`), `RaidStartEvent(raidId,
   players, tag)`, `RaidTurnEvent(raidId, turn, turnLimit, bossHp, bossMaxHp, shield (1-based, 0 none),
   shieldTriggered, players[playerId, livesLeft, damage, state act|skip|out|left], tag)` with `bossHpFraction()`,
@@ -180,9 +190,14 @@ carrying a `BattleStartResult` and the player at fault, wrapped in a `Completion
   player's server recovers their battle. The host keeps a lease (`raid.host-lease`, 30 s, refreshed every
   `recovery.check-interval`): a host that **stops aborts** its raids at once (`host stopping`, `RaidEndedEvent ABORTED`
   fired locally), one that **crashes** has them aborted by the worker ~10-20 s after its lease lapses (read the end
-  back with `result(raidId)`). An abort the worker never confirms is taken as aborted after twice `battle.end-timeout`, **finally**: the stop is
-  sent again, every player's own battle on the host is stopped (`abort`, each released as aborted if the worker never
-  answers), `RaidEndedEvent ABORTED` fires and a later end from the worker is dropped; the lease goes too.
+  back with `result(raidId)`). A raid whose worker died and that no player's server recovered within
+  `raid.dead-worker-grace` (60 s) is aborted by its host; one whose end the host missed is ended from the record. An
+  abort the worker never confirms is taken as aborted after twice `battle.end-timeout`, **finally**: the stop is sent
+  again, every player's own battle is stopped **on whichever server shows it** (here: `abort`; elsewhere: a
+  `BattleEndPacket(aborted)` on that server's shard exchange `pokebattle.shard.<id>`, routed by each battle's record,
+  only to servers AstralCore's registry lists as up, since publishing to a missing exchange closes the channel; a shard
+  obeys only `aborted` from another server), the abort is stored as the result (unless an end was stored first, which
+  then wins), `RaidEndedEvent` fires and a later end from the worker is dropped; the lease goes too.
 - **HUD/dialog/overlay:** after the boss's name, `raid-status` (`%shield%` = `raid-shield` while it is up, `%turn%/
   %limit%`, `%lives%/%max-lives%`); the boss's HP bar is the raid's (a percentage). Log: `log-raid-shield`,
   `log-raid-life-lost`, `log-raid-out`, `log-raid-skip`, `log-raid-return`. The other players' damage shows as a hit on
@@ -227,6 +242,8 @@ through `BattleEndEvent.boss()`, and the caller (PokeSpawn Barons) tracks its ow
 |---|---|---|
 | `battle.forfeit-grace` | `5s` | `FORFEIT` battles: time away before the loss |
 | `raid.host-lease` | `30s` | a raid host's lease in Redis; the worker aborts a raid whose host lease is gone |
+| `raid.result-ttl` | `7d` | how long a raid's end stays readable from any server (`RaidService.result`); match the worker's `RAID_RESULT_TTL_SECONDS` |
+| `raid.dead-worker-grace` | `60s` | a raid whose worker died waits this long for a player's server to recover it before its host aborts it |
 | `mega.yml` `ring-item` | `""` | the Mega Ring's global key; empty: nobody can Mega Evolve (poke-content sets it) |
 | `mega.yml` `refresh-interval` | `30s` | inventory re-check for the ring |
 
