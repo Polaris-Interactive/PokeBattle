@@ -76,6 +76,7 @@ import com.astralrealms.poke.core.PokeCoreAPI;
 import com.astralrealms.poke.core.api.model.CaptureAttempt;
 import com.astralrealms.poke.core.api.model.CreationOptions;
 import com.astralrealms.poke.core.api.model.CreationResult;
+import com.astralrealms.poke.core.api.pokedex.SeenSource;
 import com.astralrealms.poke.core.mechanics.PokemonStats;
 import com.astralrealms.poke.core.mechanics.StatCalculator;
 import com.astralrealms.poke.core.mechanics.capture.BallDefinition;
@@ -408,7 +409,24 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         PokeBattleMessages.REOPEN_HINT.message(player);
         Bukkit.getPluginManager().callEvent(new BattleStartEvent(battle.id(), player, battle.format(),
                 battle.options().tag()));
+        this.markOpponentsSeen(battle);
         return BattleStartResult.STARTED;
+    }
+
+    /**
+     * Records every creature of the opponent's side as seen in the player's Pokédex (Pokédex GDD: "Vu : rencontré en
+     * combat"). PokeCore fires its seen event and analytics the first time only, so a replayed start does no harm.
+     */
+    private void markOpponentsSeen(Battle battle) {
+        for (Battle.Foe foe : battle.foes())
+            PokeCoreAPI.get()
+                    .pokedex()
+                    .markSeen(battle.playerId(), foe.species(), foe.form(), SeenSource.BATTLE)
+                    .exceptionally(throwable -> {
+                        this.plugin.getSLF4JLogger().warn("Could not mark {} as seen for {} (battle {})",
+                                foe.species(), battle.playerId(), battle.id(), throwable);
+                        return null;
+                    });
     }
 
     // ---- Queries ----

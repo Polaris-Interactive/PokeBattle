@@ -121,6 +121,9 @@ choice (`log-item-foe`), by its profile's item rules; the format must allow the 
   experienceMultiplier, mega, disconnect)` (`withMega`, `withDisconnect`), `DisconnectPolicy` (`HOLD`, `FORFEIT`),
   `TrainerOpponent(name, team, ai, bag)` (`DEFAULT_AI`, `withAi`, `withBag`), `AiBagItem(item, count)`.
 - Events: `BattleStartEvent`, `BattleResumeEvent`, `BattleEndEvent`, `MegaEvolvePreEvent`, `MegaEvolvedEvent`.
+- Pokédex: once a worker has taken a battle, every creature of the opponent's side (the wild creature, or the
+  trainer's whole team) is marked as seen in the player's Pokédex through PokeCore's
+  `PokedexService.markSeen(player, species, form, SeenSource.BATTLE)` (first time only for its event and analytics).
 
 ## Analytics
 
