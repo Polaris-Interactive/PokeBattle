@@ -53,8 +53,23 @@ class BattleTrackerTest {
         assertThat(tracker.capture()).isNull();
 
         tracker.accept(ProtocolLine.parse("|polaris-ball|p2a: 1|duskorb|3|caught"));
-        assertThat(tracker.capture()).isEqualTo(new BattleTracker.Capture("1", "duskorb", java.util.Set.of("1", "2")));
+        assertThat(tracker.capture()).isEqualTo(new BattleTracker.Capture("1", "duskorb", java.util.Set.of("1", "2"),
+                1));
         assertThat(tracker.defeats()).isEmpty();
+    }
+
+    @Test
+    void recordsTheTurnOfTheCatchingThrow() {
+        BattleTracker tracker = feed(
+                "|switch|p1a: 1|Emberling, L10, M|31/31",
+                "|switch|p2a: 1|Pebblit, L7|100/100",
+                "|turn|1",
+                "|polaris-ball|p2a: 1|duskorb|1|free",
+                "|turn|2",
+                "|turn|3",
+                "|polaris-ball|p2a: 1|duskorb|3|caught");
+        assertThat(tracker.capture()).isNotNull();
+        assertThat(tracker.capture().turn()).isEqualTo(3);
     }
 
     @Test

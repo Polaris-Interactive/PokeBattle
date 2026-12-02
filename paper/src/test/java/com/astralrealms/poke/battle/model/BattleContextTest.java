@@ -40,6 +40,25 @@ class BattleContextTest {
     }
 
     @Test
+    void keepsTheEncounterWorldAndBiomeThroughMegaAndDisconnectRules() {
+        Battle.Options options = new Battle.Options(true, true, false, null, Set.of("night"), "Route")
+                .at("survival", "minecraft:plains")
+                .with(true, null);
+        BattleContext context = new BattleContext(UUID.randomUUID(), "polariswild", UUID.randomUUID(),
+                List.of(UUID.randomUUID()), List.of(), options);
+
+        BattleContext read = BattleContext.fromJson(context.toJson());
+
+        assertThat(read.options().world()).isEqualTo("survival");
+        assertThat(read.options().biome()).isEqualTo("minecraft:plains");
+        assertThat(read.options().megaAllowed()).isTrue();
+        // A context written before the encounter was kept reads no world and no biome
+        assertThat(BattleContext.fromJson(context.toJson().replace("\"biome\":\"minecraft:plains\"", "\"x\":0"))
+                .options()
+                .biome()).isNull();
+    }
+
+    @Test
     void trainerBattleKeepsItsTeamNameMultiplierAndTag() {
         TrainerMember lead = new TrainerMember("fakemon", "alt", 12, List.of("move-a"), null, "item-a", null, null,
                 null, null, false, "Rocky");
