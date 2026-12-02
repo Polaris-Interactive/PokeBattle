@@ -38,6 +38,17 @@ class BattleBagTest {
     }
 
     @Test
+    void healingItemsAreThoseThatRestoreSomething() {
+        assertThat(BattleBag.heals(List.of(HEAL_20))).isTrue();
+        assertThat(BattleBag.heals(List.of(REVIVE))).isTrue();
+        assertThat(BattleBag.heals(List.of(CURE))).isTrue();
+        assertThat(BattleBag.heals(List.of(PP_10))).isTrue();
+        assertThat(BattleBag.heals(List.of(boost("atk", 2)))).isFalse();
+        assertThat(BattleBag.heals(List.of(boost("atk", 2), HEAL_20))).isTrue();
+        assertThat(BattleBag.heals(List.of())).isFalse();
+    }
+
+    @Test
     void encodesEffectsAsTheWorkerReadsThem() {
         assertThat(BattleBag.encode(List.of(HEAL_20))).isEqualTo("heal=20");
         assertThat(BattleBag.encode(List.of(FULL_RESTORE))).isEqualTo("heal+cure");

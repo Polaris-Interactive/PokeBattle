@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import com.astralrealms.core.packet.Packet;
 import com.astralrealms.poke.battle.api.model.DisconnectPolicy;
 import com.astralrealms.poke.battle.protocol.ChoiceRequest;
+import com.astralrealms.poke.core.api.model.CaptureAttempt;
 import com.astralrealms.poke.core.mechanics.generation.GeneratedCreature;
 import com.astralrealms.poke.core.mechanics.generation.SignedRoll;
 import com.astralrealms.poke.core.model.Pokemon;
@@ -93,14 +94,31 @@ public class Battle {
      * @param raid                 the raid this battle is the player's part of (their mirror of the boss), its id;
      *                             null for an ordinary battle. A raid battle writes nothing when it ends and never
      *                             ends on a disconnection (the worker takes the player's turns)
+     * @param world                name of the world the player met the opponent in, given to a caught creature; null
+     *                             when unknown (a context written before it)
+     * @param biome                biome key where the player stood when the battle started ({@code minecraft:plains}),
+     *                             given to a caught creature; null when unknown (read off the player's thread, or a
+     *                             context written before it)
      */
     public record Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
                           Set<String> captureFlags, String metAt, @Nullable String trainer,
                           @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns,
-                          @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect, @Nullable String raid) {
+                          @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect, @Nullable String raid,
+                          @Nullable String world, @Nullable String biome) {
 
         public Options {
             captureFlags = captureFlags == null ? Set.of() : Set.copyOf(captureFlags);
+        }
+
+        /**
+         * Options without the encounter's world and biome.
+         */
+        public Options(boolean capture, boolean bag, boolean flee, @Nullable SignedRoll wildRoll,
+                       Set<String> captureFlags, String metAt, @Nullable String trainer,
+                       @Nullable Double experienceMultiplier, @Nullable String tag, @Nullable Boolean standIns,
+                       @Nullable Boolean mega, @Nullable DisconnectPolicy disconnect, @Nullable String raid) {
+            this(capture, bag, flee, wildRoll, captureFlags, metAt, trainer, experienceMultiplier, tag, standIns, mega,
+                    disconnect, raid, null, null);
         }
 
         /**
@@ -183,7 +201,32 @@ public class Battle {
         public Options with(boolean mega, @Nullable DisconnectPolicy disconnect) {
             return new Options(this.capture, this.bag, this.flee, this.wildRoll, this.captureFlags, this.metAt,
                     this.trainer, this.experienceMultiplier, this.tag, this.standIns, mega ? Boolean.TRUE : null,
-                    disconnect == null || disconnect == DisconnectPolicy.HOLD ? null : disconnect, this.raid);
+                    disconnect == null || disconnect == DisconnectPolicy.HOLD ? null : disconnect, this.raid,
+                    this.world, this.biome);
+        }
+
+        /**
+         * The same options, met in {@code world} on {@code biome}.
+         */
+        public Options at(@Nullable String world, @Nullable String biome) {
+            return new Options(this.capture, this.bag, this.flee, this.wildRoll, this.captureFlags, this.metAt,
+                    this.trainer, this.experienceMultiplier, this.tag, this.standIns, this.mega, this.disconnect,
+                    this.raid, world, biome);
+        }
+    }
+
+    /**
+     * A throw rolled as a catch.
+     *
+     * @param attempt the throw as rolled
+     * @param turn    its battle turn, at least 1
+     * @param flags   the flags its roll saw (the encounter's plus PokeCore's {@code already-caught}, {@code love-match}),
+     *                read when it was thrown
+     */
+    public record Catch(CaptureAttempt attempt, int turn, Set<String> flags) {
+
+        public Catch {
+            flags = Set.copyOf(flags);
         }
     }
 
@@ -208,6 +251,17 @@ public class Battle {
     private final Map<String, Component> itemNames = new ConcurrentHashMap<>();
     /** Global keys of the items this shard sent in choices, by battle engine id: what the engine's ids come back as. */
     private final Map<String, String> itemKeys = new ConcurrentHashMap<>();
+    /**
+     * Battle engine ids of the bag items this shard sent that heal (HP, status, PP, revival): their use fires
+     * PokeCore's {@code HealingItemUsedEvent}.
+     */
+    private final Set<String> healingItems = ConcurrentHashMap.newKeySet();
+    /**
+     * The throw this shard rolled as a catch, kept for the caught creature's capture details; null when none was, or
+     * the battle was taken over from another shard.
+     */
+    @Setter
+    private volatile @Nullable Catch catching;
     /** Starts over when the battle moves to another worker or shard: they number from 0 again. */
     private SequenceBuffer<Packet> sequence = new SequenceBuffer<>();
     /** Starts over on a resync, which brings the whole battle again. */

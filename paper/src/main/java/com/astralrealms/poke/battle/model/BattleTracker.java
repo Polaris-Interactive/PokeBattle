@@ -57,8 +57,10 @@ public class BattleTracker {
 
     /**
      * An opponent caught with {@code ball}, and the side's creatures that were on the field against it.
+     *
+     * @param turn the battle turn of the catching throw, at least 1
      */
-    public record Capture(String label, String ball, Set<String> participants) {
+    public record Capture(String label, String ball, Set<String> participants, int turn) {
 
         public Capture {
             participants = Set.copyOf(participants);
@@ -225,7 +227,7 @@ public class BattleTracker {
         PokemonRef target = PokemonRef.parse(line.arg(0));
         if (target != null && !target.side().equals(this.side) && line.arg(3).equals("caught"))
             this.capture = new Capture(target.label(), line.arg(1),
-                    this.participants.getOrDefault(target.label(), Set.of()));
+                    this.participants.getOrDefault(target.label(), Set.of()), Math.max(1, this.turn));
     }
 
     /**

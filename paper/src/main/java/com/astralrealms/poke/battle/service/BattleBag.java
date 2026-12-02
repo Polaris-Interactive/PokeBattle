@@ -188,6 +188,17 @@ public class BattleBag {
         return String.join("+", parts);
     }
 
+    /** The battle effects that heal (PokeCore's healing links): a stat boost alone does not. */
+    private static final Set<ItemEffect.Type> HEALING_EFFECTS = Set.of(ItemEffect.Type.HEAL, ItemEffect.Type.REVIVE,
+            ItemEffect.Type.CURE_STATUS, ItemEffect.Type.RESTORE_PP);
+
+    /**
+     * Whether an item with these effects heals (HP, revival, status or PP): its use counts as a healing item's.
+     */
+    public static boolean heals(List<ItemEffect> effects) {
+        return effects.stream().anyMatch(effect -> HEALING_EFFECTS.contains(effect.type()));
+    }
+
     /**
      * Whether the item would do something to this team member, as the worker checks it. PP are only known for the
      * active creature, so a PP item is offered for every standing one, and stat stages are not known at all, so a boost

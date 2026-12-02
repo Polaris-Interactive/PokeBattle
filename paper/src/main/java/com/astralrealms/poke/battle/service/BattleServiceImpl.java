@@ -20,6 +20,7 @@ import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -84,10 +85,14 @@ import com.astralrealms.poke.battle.ui.ChoiceDialogs;
 import com.astralrealms.poke.battle.ui.ChoiceView;
 import com.astralrealms.poke.battle.ui.FieldView;
 import com.astralrealms.poke.core.PokeCoreAPI;
+import com.astralrealms.poke.core.api.event.HealingItemUsedEvent;
 import com.astralrealms.poke.core.api.model.CaptureAttempt;
+import com.astralrealms.poke.core.api.model.CaptureDetails;
+import com.astralrealms.poke.core.api.model.CaptureOwner;
 import com.astralrealms.poke.core.api.model.CreationOptions;
 import com.astralrealms.poke.core.api.model.CreationResult;
 import com.astralrealms.poke.core.api.pokedex.SeenSource;
+import com.astralrealms.poke.core.api.service.TrainerFlags;
 import com.astralrealms.poke.core.mechanics.PokemonStats;
 import com.astralrealms.poke.core.mechanics.StatCalculator;
 import com.astralrealms.poke.core.mechanics.capture.BallDefinition;
@@ -207,7 +212,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                                     && (request.boss() == null || !request.boss().captureForbidden());
                 options = new Battle.Options(catchable, rules.bag(), rules.flee(), wild,
                         request.captureFlags(), metAt, null, rules.experienceMultiplier(), request.tag(),
-                        standIns == null ? null : true);
+                        standIns == null ? null : true)
+                        .at(player.getWorld().getName(), biomeKey(player));
             } else {
                 List<String> errors = PokeCoreAPI.get().creation().validate(trainer.team());
                 if (!errors.isEmpty()) {
@@ -789,6 +795,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             battle.tracker().accept(line);
             if (line.type().equals("-mega"))
                 this.megaEvolved(battle, line);
+            if (line.type().equals("polaris-item"))
+                this.itemUsed(battle, line);
             if (BattleTracker.barBroken(line))
                 this.bossBarBroken(battle);
             if (player == null)
@@ -836,6 +844,24 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                 "mega_forme", forme == null ? "" : forme,
                 "stone", stone,
                 "turn", turn));
+    }
+
+    /**
+     * {@code |polaris-item|<creature>|<item>}: the worker only shows a bag item it used, so it took effect. A healing
+     * one used by the player fires {@link HealingItemUsedEvent} (in battle), once per use as the battle shows it (a
+     * resync does not fire it again). An item this shard did not send (the battle was taken over from another shard)
+     * is not known to heal: nothing is fired. Under the battle's monitor.
+     */
+    private void itemUsed(Battle battle, ProtocolLine line) {
+        PokemonRef ref = PokemonRef.parse(line.arg(0));
+        String engineId = ProtocolLine.toId(line.arg(1));
+        if (ref == null || !ref.side().equals(Battle.PLAYER_SIDE) || !battle.healingItems().contains(engineId))
+            return;
+        Battle.Ally target = battle.ally(ref.label()).orElse(null);
+        if (target == null)
+            return;
+        Bukkit.getPluginManager().callEvent(new HealingItemUsedEvent(battle.playerId(),
+                battle.itemKeys().get(engineId), List.of(target.pokemon()), true));
     }
 
     /**
@@ -1142,6 +1168,10 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                     : PokeCoreAPI.get().capture().roll(attempt);
             this.plugin.debug("Battle {}: {} thrown, {} shakes, caught {}", battle.id(), ball, result.shakes(),
                     result.caught());
+            // Its flags read now, while the player is online here: the catch is stored when the battle ends
+            if (result.caught())
+                battle.catching(new Battle.Catch(attempt, attempt.context().turn(),
+                        PokeCoreAPI.get().capture().flags(attempt)));
             // The engine knows the ball by its engine id, derived from the key here and mapped back by capturedBall
             String engineId = ItemKeys.showdownId(ball);
             battle.itemNames().put(engineId, taken.name());
@@ -1188,6 +1218,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             String engineId = ItemKeys.showdownId(item);
             battle.itemNames().put(engineId, taken.name());
             battle.itemKeys().put(engineId, item);
+            if (BattleBag.heals(taken.effects()))
+                battle.healingItems().add(engineId);
             battle.spend(new Battle.Spent(view.rqid(), item));
             battle.chosen(true);
             workerId = battle.workerId();
@@ -1263,7 +1295,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         int currentHp = Math.clamp(Math.round(condition.percent() * maxHp / 100.0), 1, maxHp);
 
         String allyLabel = battle.tracker().active(Battle.PLAYER_SIDE);
-        int throwerLevel = allyLabel == null ? 0 : battle.ally(allyLabel).map(ally -> ally.pokemon().level()).orElse(0);
+        Pokemon active = allyLabel == null ? null : battle.ally(allyLabel).map(Battle.Ally::pokemon).orElse(null);
+        int throwerLevel = active == null ? 0 : active.level();
         Set<String> types = variant.types()
                 .stream()
                 .map(type -> type.toLowerCase(Locale.ROOT))
@@ -1271,7 +1304,8 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         return new CaptureAttempt(creature.species(), maxHp, currentHp,
                 condition.status().isEmpty() ? null : condition.status(), ball,
                 new CaptureContext(types, creature.level(), throwerLevel, Math.max(1, battle.tracker().turn()),
-                        battle.options().captureFlags()));
+                        battle.options().captureFlags()),
+                creature.form(), creature.gender(), new CaptureOwner(battle.playerId(), active));
     }
 
     private void send(Player player, Battle battle, @Nullable String workerId, int rqid, String choice) {
@@ -1508,7 +1542,9 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
             // A trainer's win is worth more (the request's multiplier, on top of the server's)
             rules = new RewardCalculator.Rules(rules.experienceMultiplier() * battle.options().experience(),
                     rules.effortValues(), rules.friendship());
-            gains = RewardCalculator.gains(defeats, allies, foes, rules);
+            // Multi Exp: the party-wide experience switch shares each defeat with the creatures that did not fight it
+            boolean expShare = PokeCoreAPI.get().flags().has(battle.playerId(), TrainerFlags.EXP_SHARE);
+            gains = RewardCalculator.gains(defeats, allies, foes, rules, expShare);
         }
 
         List<ExperienceGain> granted = gains;
@@ -1574,10 +1610,11 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
         if (capture == null || roll == null)
             return CompletableFuture.completedFuture(null);
         String ball = this.capturedBall(battle, capture.ball());
+        CaptureDetails details = this.captureDetails(battle, capture, ball);
         return PokeCoreAPI.get()
                 .creation()
                 .redeem(battle.playerId(), roll, CreationOptions.capture(ball, battle.options().metAt(),
-                        battle.id().toString()))
+                        battle.id().toString(), battle.options().world(), details))
                 .thenApply(result -> {
                     if (retaken && result.status() == StorageResult.Status.DUPLICATE) {
                         this.plugin.getSLF4JLogger().info("Battle {}: the caught creature was stored by the first"
@@ -1592,6 +1629,38 @@ public class BattleServiceImpl implements BattleService, ChoiceDialogs.Handler {
                     }
                     return result;
                 });
+    }
+
+    /**
+     * How the creature was caught, for PokeCore's {@code PokemonCapturedEvent}: the catching throw's turn and flags as
+     * this shard rolled it, and the biome the player stood on when the battle started. A battle taken over from
+     * another shard kept no throw: its turn is the one the battle shows the catch at, its flags read again now (the
+     * thrower's, when online here; the encounter's alone otherwise).
+     */
+    private CaptureDetails captureDetails(Battle battle, BattleTracker.Capture capture, String ball) {
+        Battle.Catch catching = battle.catching();
+        if (catching != null)
+            return new CaptureDetails(catching.turn(), catching.flags(), battle.options().biome());
+        Set<String> flags = battle.options().captureFlags();
+        try {
+            CaptureAttempt attempt = this.attempt(battle, ball);
+            if (attempt != null && Bukkit.getPlayer(battle.playerId()) != null)
+                flags = PokeCoreAPI.get().capture().flags(attempt);
+        } catch (RuntimeException e) {
+            this.plugin.getSLF4JLogger().warn("Battle {}: the catch's flags could not be read again, the encounter's"
+                    + " are kept", battle.id(), e);
+        }
+        return new CaptureDetails(capture.turn(), flags, battle.options().biome());
+    }
+
+    /**
+     * The biome key the player stands on ({@code minecraft:plains}), read on their thread only; null elsewhere.
+     */
+    private static @Nullable String biomeKey(Player player) {
+        if (!Bukkit.isOwnedByCurrentRegion(player))
+            return null;
+        Location location = player.getLocation();
+        return location.getWorld().getBiome(location).getKey().asString();
     }
 
     /**
